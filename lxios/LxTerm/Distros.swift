@@ -171,11 +171,25 @@ struct Distro: Identifiable, Hashable {
         let profile = root.appendingPathComponent("etc/profile.d", isDirectory: true)
         try? fm.createDirectory(at: profile, withIntermediateDirectories: true)
         let hook = profile.appendingPathComponent("lxterm-services.sh")
-        let text = "# LxTerm: services enabled with systemctl start again when a tab opens (/usr/local/bin/systemctl)\n"
+        let text = "# Pocket Distro: services enabled with systemctl start again when a tab opens (/usr/local/bin/systemctl)\n"
             + "[ -d /etc/lxterm/autostart ] && [ -x /usr/local/bin/systemctl ] && (/usr/local/bin/systemctl --lxterm-autostart >/dev/null 2>&1 &)\n"
         if (try? String(contentsOf: hook, encoding: .utf8)) != text { try? Data(text.utf8).write(to: hook) }
         nameInHosts(root)
         installFastStart(root)
+        renameLeftovers(root)
+    }
+
+    /// Roots set up before the app was renamed still say LxTerm in two places a user sees:
+    /// Debian's welcome (/etc/motd) and the comment on the machine's name in /etc/hosts.
+    /// Only the exact old wording is replaced, so a file the user edited stays as it is.
+    static func renameLeftovers(_ root: URL) {
+        let edits = [("etc/motd", "Debian 13 on your iPhone, in LxTerm.", "Debian 13 on your iPhone, in Pocket Distro."),
+                     ("etc/hosts", "\t# LxTerm: the name of this machine", "\t# Pocket Distro: the name of this machine")]
+        for (path, old, new) in edits {
+            let url = root.appendingPathComponent(path)
+            guard let text = try? String(contentsOf: url, encoding: .utf8), text.contains(old) else { continue }
+            try? Data(text.replacingOccurrences(of: old, with: new).utf8).write(to: url, options: .atomic)
+        }
     }
 
     /// dnf's fast start: the core runs /usr/bin/dnf-3 through this script, which a saved process
@@ -204,7 +218,7 @@ struct Distro: Identifiable, Hashable {
         }
         if named { return }
         let sep = text.isEmpty || text.hasSuffix("\n") ? "" : "\n"
-        try? Data((text + sep + "127.0.0.1\tiphone\t# LxTerm: the name of this machine\n").utf8).write(to: hosts)
+        try? Data((text + sep + "127.0.0.1\tiphone\t# Pocket Distro: the name of this machine\n").utf8).write(to: hosts)
     }
 
     /// LxTerm just started: no service of the last run is alive (they ended with the app),

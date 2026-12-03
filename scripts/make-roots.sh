@@ -15,7 +15,7 @@ LXRUN_QUIET=1 build/lxrun "$R" /usr/bin/python3 -c 'import sys; print("debian py
 # a friendlier first prompt: colours and a short welcome (only in this image's root's own files)
 cat >> "$R/root/.bashrc" <<'EOF'
 
-# LxTerm
+# Pocket Distro
 export PS1='\[\e[1;32m\]\u@iphone\[\e[0m\]:\[\e[1;34m\]\w\[\e[0m\]\$ '
 alias ls='ls --color=auto'
 alias ll='ls -lah --color=auto'
@@ -23,7 +23,7 @@ alias ll='ls -lah --color=auto'
 EOF
 cat > "$R/etc/motd" <<'EOF'
 
-Debian 13 on your iPhone, in LxTerm. Try `fastfetch`; apt works too: `apt update && apt install htop`.
+Debian 13 on your iPhone, in Pocket Distro. Try `fastfetch`; apt works too: `apt update && apt install htop`.
 This is an unofficial project, not made or endorsed by the Debian Project.
 
 EOF

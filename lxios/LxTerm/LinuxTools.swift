@@ -48,7 +48,7 @@ enum LinuxTool: String, AppEnum {
         if "://" not in url: url = "https://" + url
         t = time.time()
         try:
-            r = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "LxTerm"}), timeout=15)
+            r = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "PocketDistro"}), timeout=15)
             code, final, server = r.status, r.geturl(), r.headers.get("Server", "?")
         except urllib.error.HTTPError as e:
             code, final, server = e.code, url, e.headers.get("Server", "?")
@@ -94,7 +94,7 @@ enum LinuxTool: String, AppEnum {
         import json, sys, urllib.parse, urllib.request
         word = sys.argv[1].strip()
         try:
-            d = json.load(urllib.request.urlopen(urllib.request.Request("https://api.dictionaryapi.dev/api/v2/entries/en/" + urllib.parse.quote(word), headers={"User-Agent": "LxTerm"}), timeout=15))
+            d = json.load(urllib.request.urlopen(urllib.request.Request("https://api.dictionaryapi.dev/api/v2/entries/en/" + urllib.parse.quote(word), headers={"User-Agent": "PocketDistro"}), timeout=15))
         except Exception:
             print(f"No definition found for “{word}”."); sys.exit(0)
         print(word + (f"  {d[0].get('phonetic', '')}" if d[0].get("phonetic") else ""))
