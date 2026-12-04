@@ -103,15 +103,17 @@ enum Pacstrap {
             for _ in 0..<6 { add() }
             while try await g.next() != nil { add() }
         }
+        // each unpacked from a plain .pkg.tar decompressed here, natively; it stays in the cache
+        // (beside the signed .xz) so that pacman records the package from it in the first
+        // tab without decompressing everything again in the interpreter (minutes)
         for p in order {
             try Task.checkCancellation()
             let pkg = cache.appendingPathComponent(p.file)
-            let tar = work.appendingPathComponent(p.name + ".tar")
-            if p.file.hasSuffix(".xz") { try unxz(pkg, to: tar) }
-            else if p.file.hasSuffix(".gz") { try? fm.removeItem(at: tar); try fm.copyItem(at: pkg, to: tar) }
+            let tar: URL
+            if p.file.hasSuffix(".xz") { tar = cache.appendingPathComponent(String(p.file.dropLast(3))); try unxz(pkg, to: tar) }
+            else if p.file.hasSuffix(".gz") { tar = pkg }          // (the unpacker reads gzip; pacman too, quickly)
             else { throw Distro.Failure.format(p.file) }
-            try Distro.unpack(tar, into: root)                     // (plain tar: the unpacker reads it as is)
-            try? fm.removeItem(at: tar)
+            try Distro.unpack(tar, into: root)
             for meta in [".PKGINFO", ".BUILDINFO", ".MTREE", ".INSTALL", ".CHANGELOG"] { try? fm.removeItem(at: root.appendingPathComponent(meta)) }
             done += p.size
             progress(0.7 + 0.2 * Double(done) / Double(total))
@@ -119,7 +121,7 @@ enum Pacstrap {
         let names = order.map(\.name).joined(separator: " ")
         let script = """
         #!/bin/sh
-        # LxTerm: the rest of Arch Linux ARM's setup, once (what pacstrap's hooks do).
+        # Pocket Distro: the rest of Arch Linux ARM's setup, once (what pacstrap's hooks do).
         echo "Setting up Arch Linux ARM, once: system users, certificates, pacman's keyring. This takes a few minutes."
         systemd-sysusers > /dev/null 2>&1
         update-ca-trust
@@ -127,13 +129,29 @@ enum Pacstrap {
         grep -q '^DisableSandbox' /etc/pacman.conf || sed -i '/^\\[options\\]/a DisableSandbox' /etc/pacman.conf
         # mirrors with valid HTTPS first, Arch Linux ARM's redirector last
         printf 'Server = https://de3.mirror.archlinuxarm.org/$arch/$repo\\nServer = https://fl.us.mirror.archlinuxarm.org/$arch/$repo\\nServer = https://ca.us.mirror.archlinuxarm.org/$arch/$repo\\nServer = http://mirror.archlinuxarm.org/$arch/$repo\\n' > /etc/pacman.d/mirrorlist
-        pacman-key --init && pacman-key --populate archlinuxarm
+        # pacman's own local master key (it only signs the distribution's keys, here) as ed25519:
+        # its RSA 4096 key took one to several minutes to generate in the interpreter
+        sed -e 's/^Key-Type: RSA$/Key-Type: eddsa/' -e 's/^Key-Length: 4096$/Key-Curve: ed25519/' /usr/bin/pacman-key > /tmp/lxterm-pacman-key
+        { bash /tmp/lxterm-pacman-key --init || pacman-key --init; } && pacman-key --populate archlinuxarm
+        rm -f /tmp/lxterm-pacman-key
         pacman -Sy --noconfirm
-        # pacman records the packages already unpacked, from the downloaded files, checking
-        # each one's signature (no network: the repositories may have moved on since)
-        pacman -U --noconfirm --dbonly /var/cache/pacman/pkg/*.pkg.tar.*[!g]
+        # each downloaded package's signature, checked with pacman's keyring (a fully trusted
+        # key), six at a time; then pacman records the packages already unpacked from their
+        # plain .pkg.tar copies (no network: the repositories may have moved on since)
+        cd /var/cache/pacman/pkg || exit 1
+        cat > /tmp/lxterm-verify.sh <<'EOF'
+        gpg --homedir /etc/pacman.d/gnupg --batch --no-tty --lock-never --no-auto-check-trustdb --status-fd 1 --verify "$1.sig" "$1" 2>/dev/null | grep -qE '^.GNUPG:. TRUST_(FULLY|ULTIMATE)' || { echo "Bad signature: $1"; exit 1; }
+        EOF
+        echo "Checking the packages' signatures..."
+        if ! ls *.pkg.tar.xz *.pkg.tar.gz 2>/dev/null | xargs -P 6 -n 1 sh /tmp/lxterm-verify.sh; then
+            echo "A package's signature did not check out. Remove Arch Linux ARM and download it again."; exit 1
+        fi
+        sed 's/^#\\?LocalFileSigLevel.*//; /^\\[options\\]/a LocalFileSigLevel = Never' /etc/pacman.conf > /tmp/lxterm-pacman.conf
+        pacman -U --noconfirm --dbonly --config /tmp/lxterm-pacman.conf $(ls *.pkg.tar *.pkg.tar.gz 2>/dev/null)
         # filesystem again, the usual way: its install script (/etc/os-release and the rest)
-        pacman -U --noconfirm --overwrite '*' /var/cache/pacman/pkg/filesystem-*.pkg.tar.*[!g]
+        pacman -U --noconfirm --overwrite '*' --config /tmp/lxterm-pacman.conf $(ls filesystem-*.pkg.tar filesystem-*.pkg.tar.gz 2>/dev/null)
+        cd /
+        rm -f /tmp/lxterm-verify.sh /tmp/lxterm-pacman.conf
         rm -f /var/cache/pacman/pkg/*                              # (the files are unpacked: their space back)
         rm -f /.lxterm-firstrun /tmp/lxterm-setup.sh
         echo "Arch Linux ARM is ready. Install more with: pacman -S <package>"

@@ -67,6 +67,28 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: aot, path: aot, retention-days: 7 }
 
+  aot-debian:                     # Debian's apt libraries translated ahead of time, for the root the app bundles
+    needs: [roots]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 150
+    continue-on-error: true       # (without tables apt runs interpreted, as before)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: rootfs }
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: aot-debian
+          key: aot-debian-${{ hashFiles('rootfs-debian.tar.gz', 'tools/aot-build-debian.sh', 'tools/aotgen.c', 'tests/linux/prof_*.py', 'core/aot.h', 'core/cpu.h') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq bc > /dev/null
+          mkdir -p "$RUNNER_TEMP/deb" && sudo tar -xzf rootfs-debian.tar.gz -C "$RUNNER_TEMP/deb"
+          sudo sh tools/aot-build-debian.sh "$RUNNER_TEMP/deb" aot-debian
+      - uses: actions/upload-artifact@v4
+        with: { name: aot-debian, path: aot-debian, retention-days: 7 }
+
   prepare:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -88,7 +110,7 @@ jobs:
         run: node scripts/asc.cjs next-build-number "${{ steps.app.outputs.app_id }}" "${{ github.run_number }}"
 
   build:
-    needs: [roots, prepare, web, aot]
+    needs: [roots, prepare, web, aot, aot-debian]
     runs-on: xcode-27
     timeout-minutes: 75
     env:
@@ -107,6 +129,22 @@ jobs:
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with: { name: aot, path: aot }
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: { name: aot-debian, path: aot-debian }
+      - name: AOT tables together (AlmaLinux's and Debian's)
+        run: |
+          mkdir -p aot
+          cp aot-debian/aot_*.c aot/ 2>/dev/null || true
+          ls aot/aot_*.c > /dev/null 2>&1 || exit 0
+          names=$(for f in aot/aot_*.c; do n=$(basename "$f" .c); [ "$n" = aot_table ] || echo "$n"; done)
+          { echo '/* Generated: every AOT table (tools/aot-build.sh, tools/aot-build-debian.sh). */'
+            echo '#ifdef AOI_AOT'; echo '#include "aot.h"'
+            for n in $names; do echo "extern const struct aoi_aot_lib $n;"; done
+            printf 'const struct aoi_aot_lib *const aoi_aot_libs[] = {'; for n in $names; do printf ' &%s,' "$n"; done; echo ' 0 };'
+            echo '#endif'; } > aot/aot_table.tmp && mv aot/aot_table.tmp aot/aot_table.c
+          echo "$names" | tr '
+' ' '
       - name: Licenses and Xcode project
         run: |
           mkdir -p licenses && cp LICENSE NOTICE.md licenses/

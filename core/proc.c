@@ -1363,6 +1363,25 @@ enum {
 
 static int64_t sx32(uint64_t v) { return (int64_t)(int32_t)v; }
 
+/* CPU time of the calling host thread: a guest process (and its green threads) runs on one
+ * host thread, so this is the process's own CPU time. 0 where threads are not separate. */
+static uint64_t proc_cpu_ns(void)
+{
+#if defined(CLOCK_THREAD_CPUTIME_ID) && !defined(AOI_ONE_THREAD)
+    struct timespec ts;
+    if (!clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts)) return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
+#endif
+    return 0;
+}
+
+/* A process's own CPU time: its past turns and the current one (a process run as a child
+ * turn by turn), else its host thread's clock (the first process of a session). */
+static uint64_t self_cpu_ns(struct aoi_proc *p)
+{
+    uint64_t now = proc_cpu_ns();
+    return p->turn_t0 && now >= p->turn_t0 ? p->cpu_ns + (now - p->turn_t0) : p->cpu_ns ? p->cpu_ns : now;
+}
+
 static void trace_sys(struct aoi_proc *p, uint64_t nr, uint64_t r)
 {
     if (!p->trace) return;
@@ -3099,6 +3118,7 @@ struct aoi_child {
     volatile int done, status;                  /* wait4's status: code << 8, or the signal */
     volatile int stop_sig, stop_new, cont_new;  /* job control: stopped by, not yet reported (WUNTRACED/WCONTINUED) */
     volatile int orphan;                        /* the parent went first: the thread frees this */
+    uint64_t cpu_ns;                            /* its CPU time and its reaped children's, when done */
     struct aoi_proc *proc;
 };
 
@@ -3184,7 +3204,13 @@ static int child_turn(struct aoi_child *ch, uint64_t steps)
     struct aoi_proc *c = ch->proc;
     int i, status, ppid = 0, linux_mode = 0;
     {
-        enum aoi_stop st = aoi_proc_run(c, c->cpu.steps + steps);
+        enum aoi_stop st;
+        uint64_t t1;
+        c->turn_t0 = proc_cpu_ns();                                /* (CPU time counted per turn: the */
+        st = aoi_proc_run(c, c->cpu.steps + steps);                /* thread's own clock, read around it) */
+        t1 = proc_cpu_ns();
+        if (t1 >= c->turn_t0 && c->turn_t0) c->cpu_ns += t1 - c->turn_t0;
+        c->turn_t0 = 0;
         if (c->stop_request) status = 9;                           /* killed (SIGKILL's status) */
         else {
             if (st == AOI_RUN) return 0;
@@ -3204,6 +3230,10 @@ static int child_turn(struct aoi_child *ch, uint64_t steps)
     if (c->log) fprintf(c->log, "I/aoi: process %d ended: %s %d after %llu instructions\n", ch->pid,
                         status & 0x7f ? "signal" : "exit", status & 0x7f ? status : status >> 8,
                         (unsigned long long)c->cpu.steps);
+    {                                                              /* (never more than it lived) */
+        int64_t lived = now_ns() - c->start_ns;
+        ch->cpu_ns = (c->start_ns && lived > 0 && c->cpu_ns > (uint64_t)lived ? (uint64_t)lived : c->cpu_ns) + c->child_cpu_ns;
+    }
     for (i = 0; i < 3; i++)                                        /* (aoi_proc_free keeps fds 0-2) */
         if (c->fd[i].used && c->fd[i].host > 2) close(c->fd[i].host);
     if (c->trace && !c->trace_shared) fclose(c->trace);
@@ -4276,6 +4306,7 @@ static uint64_t lx_fork(struct aoi_proc *p, struct aoi_cpu *c, uint64_t flags, u
     np->cpu.pc = c->pc + 4;                                        /* the child returns from this svc */
     np->cpu.stop = AOI_RUN;
     np->cpu.excl_valid = 0;
+    np->cpu_ns = np->turn_t0 = np->child_cpu_ns = 0;             /* (its own CPU times start at 0) */
     if (flags & 0x80000) np->cpu.tpidr = tls;                      /* CLONE_SETTLS */
     memset(np->th, 0, sizeof np->th);
     t = &np->th[0];
@@ -6466,9 +6497,11 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
             int32_t st = ch->status, cpid = ch->pid;
             if (nr == 260) {
                 if (a1 && !put(p, a1, &st, 4)) { r = err(L_EFAULT); break; }
-                if (a3) {                                          /* rusage: not counted per child */
+                if (a3) {                                          /* rusage: the child's CPU time as user time */
                     uint8_t ru[144];
+                    int64_t tv[2] = { (int64_t)(ch->cpu_ns / 1000000000), (int64_t)(ch->cpu_ns % 1000000000 / 1000) };
                     memset(ru, 0, sizeof ru);
+                    memcpy(ru, tv, sizeof tv);
                     if (!put(p, a3, ru, sizeof ru)) { r = err(L_EFAULT); break; }
                 }
                 r = (uint64_t)cpid;
@@ -6484,13 +6517,14 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
                 if (a2 && !put(p, a2, si, sizeof si)) { r = err(L_EFAULT); break; }
                 r = 0;
             }
-            if (!(nr == 95 && (opts & 0x01000000))) { free(ch); p->child[i] = NULL; }   /* (WNOWAIT keeps it) */
+            if (!(nr == 95 && (opts & 0x01000000))) { p->child_cpu_ns += ch->cpu_ns; free(ch); p->child[i] = NULL; }   /* (WNOWAIT keeps it) */
         }
         break;
     }
-    case 153: {                                                    /* times: no CPU accounting; the clock in ticks */
+    case 153: {                                                    /* times: CPU times in ticks (100/s), as getrusage */
         uint8_t tms[32];
-        memset(tms, 0, sizeof tms);
+        int64_t tk[4] = { (int64_t)(self_cpu_ns(p) / 10000000), 0, (int64_t)(p->child_cpu_ns / 10000000), 0 };
+        memcpy(tms, tk, sizeof tms);
         if (a0 && !put(p, a0, tms, sizeof tms)) { r = err(L_EFAULT); break; }
         r = (uint64_t)(now_ns() / 10000000);
         break;
@@ -6603,13 +6637,14 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         r = (a0 && !put(p, a0, &z, 4)) || (a1 && !put(p, a1, &z, 4)) ? err(L_EFAULT) : 0;
         break;
     }
-    case 165: {                                                    /* getrusage: the process's CPU time */
-        uint8_t ru[144];
-        struct timespec ts;
-        int64_t tv[2];
+    case 165: {                                                    /* getrusage(who): CPU time as user time */
+        uint8_t ru[144];                                           /* SELF, THREAD: this process's host thread (the */
+        uint64_t ns;                                               /* host's process time is the whole app's); */
+        int64_t tv[2];                                             /* CHILDREN: the children wait4 reaped */
+        if ((int64_t)a0 != 0 && (int64_t)a0 != 1 && (int64_t)a0 != -1) { r = err(L_EINVAL); break; }
+        ns = (int64_t)a0 == -1 ? p->child_cpu_ns : self_cpu_ns(p);
         memset(ru, 0, sizeof ru);
-        clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts);
-        tv[0] = ts.tv_sec; tv[1] = ts.tv_nsec / 1000;
+        tv[0] = (int64_t)(ns / 1000000000); tv[1] = (int64_t)(ns % 1000000000 / 1000);
         memcpy(ru, tv, sizeof tv);                                 /* ru_utime; ru_stime 0 */
         r = put(p, a1, ru, sizeof ru) ? 0 : err(L_EFAULT);
         break;

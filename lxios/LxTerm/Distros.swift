@@ -177,6 +177,27 @@ struct Distro: Identifiable, Hashable {
         nameInHosts(root)
         installFastStart(root)
         renameLeftovers(root)
+        aptCache(root)
+    }
+
+    /// Debian's and Ubuntu's Docker images ship apt.conf.d/docker-clean, which turns apt's
+    /// package cache (pkgcache.bin) off and deletes it after every dpkg run: right for a
+    /// throwaway container, but here every apt command then parsed all package lists again
+    /// (about 20 s each on an iPhone). It is set aside (apt skips *.disabled files; renaming
+    /// it back undoes this), and downloaded .debs are still not kept, as that file did.
+    static func aptCache(_ root: URL) {
+        let fm = FileManager.default
+        let conf = root.appendingPathComponent("etc/apt/apt.conf.d", isDirectory: true)
+        let clean = conf.appendingPathComponent("docker-clean")
+        guard fm.fileExists(atPath: clean.path) else { return }
+        let ours = conf.appendingPathComponent("zz-pocketdistro")
+        let text = "// Pocket Distro: apt's package cache stays on (docker-clean.disabled turned it off);\n"
+            + "// downloaded packages are not kept, as before.\n"
+            + "APT::Keep-Downloaded-Packages \"false\";\nBinary::apt::APT::Keep-Downloaded-Packages \"false\";\n"
+        guard (try? Data(text.utf8).write(to: ours, options: .atomic)) != nil else { return }
+        let aside = conf.appendingPathComponent("docker-clean.disabled")
+        try? fm.removeItem(at: aside)
+        try? fm.moveItem(at: clean, to: aside)
     }
 
     /// Roots set up before the app was renamed still say LxTerm in two places a user sees:

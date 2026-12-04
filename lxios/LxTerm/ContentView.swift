@@ -1,3 +1,4 @@
+import StoreKit
 import SwiftTerm
 import SwiftUI
 
@@ -74,6 +75,7 @@ struct MainView: View {
     @State private var showSearch = false
     @State private var showDistros = false
     @State private var showSnippets = false
+    @Environment(\.requestReview) private var requestReview
 
     var body: some View {
         let theme = Theme.of(store.current?.distro ?? .debian)
@@ -126,6 +128,11 @@ struct MainView: View {
             }
         }
         .animation(.spring(duration: 0.3), value: ports.announced)
+        .task {                                                    // the App Store rating prompt, rarely (ReviewAsk)
+            guard ReviewAsk.due() else { return }
+            try? await Task.sleep(for: .seconds(20))
+            if ReviewAsk.due() { ReviewAsk.asked(); requestReview() }
+        }
         .sheet(isPresented: $showSettings) { SettingsView().environmentObject(store) }
         .sheet(isPresented: $showDistros) {
             NavigationStack {
@@ -359,4 +366,22 @@ func foldFrame(_ proxy: GeometryProxy) -> CGRect? {
         }
     }
     return nil
+}
+
+/// The App Store's rating prompt: only for someone who came back to the app on three
+/// different days, once per version and at most every four months (iOS limits it further).
+enum ReviewAsk {
+    private static let d = UserDefaults.standard
+    static func due() -> Bool {
+        let today = Calendar.current.startOfDay(for: Date()).timeIntervalSince1970
+        var days = d.array(forKey: "reviewDays") as? [Double] ?? []
+        if !days.contains(today) { days = Array((days + [today]).suffix(10)); d.set(days, forKey: "reviewDays") }
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        let last = d.double(forKey: "reviewAskedAt")
+        return days.count >= 3 && d.string(forKey: "reviewAskedVersion") != version && Date().timeIntervalSince1970 - last > 120 * 86400
+    }
+    static func asked() {
+        d.set(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "", forKey: "reviewAskedVersion")
+        d.set(Date().timeIntervalSince1970, forKey: "reviewAskedAt")
+    }
 }
