@@ -188,17 +188,31 @@ struct Distro: Identifiable, Hashable {
     static func aptCache(_ root: URL) {
         let fm = FileManager.default
         let conf = root.appendingPathComponent("etc/apt/apt.conf.d", isDirectory: true)
-        let clean = conf.appendingPathComponent("docker-clean")
-        guard fm.fileExists(atPath: clean.path) else { return }
+        let clean = conf.appendingPathComponent("docker-clean"), aside = conf.appendingPathComponent("docker-clean.disabled")
+        guard fm.fileExists(atPath: clean.path) || fm.fileExists(atPath: aside.path) else { return }   // (Docker images' apt only)
         let ours = conf.appendingPathComponent("zz-pocketdistro")
-        let text = "// Pocket Distro: apt's package cache stays on (docker-clean.disabled turned it off);\n"
-            + "// downloaded packages are not kept, as before.\n"
-            + "APT::Keep-Downloaded-Packages \"false\";\nBinary::apt::APT::Keep-Downloaded-Packages \"false\";\n"
-        guard (try? Data(text.utf8).write(to: ours, options: .atomic)) != nil else { return }
-        let aside = conf.appendingPathComponent("docker-clean.disabled")
-        try? fm.removeItem(at: aside)
-        try? fm.moveItem(at: clean, to: aside)
+        if (try? String(contentsOf: ours, encoding: .utf8)) != aptConf {
+            guard (try? Data(aptConf.utf8).write(to: ours, options: .atomic)) != nil else { return }
+        }
+        if fm.fileExists(atPath: clean.path) {
+            try? fm.removeItem(at: aside)
+            try? fm.moveItem(at: clean, to: aside)
+        }
     }
+
+    /// Read last (zz-), so it wins over the Docker image's settings. Package lists are fetched
+    /// as .gz and kept uncompressed: decompressing .xz and recompressing to .lz4 (the image's
+    /// GzipIndexes) cost a third of a first apt update here; apt still reads lists kept
+    /// compressed by an earlier update.
+    static let aptConf = """
+        // Pocket Distro: apt's package cache stays on (docker-clean.disabled turned it off);
+        // downloaded packages are not kept, as before; lists are fetched as .gz and kept as they are.
+        APT::Keep-Downloaded-Packages "false";
+        Binary::apt::APT::Keep-Downloaded-Packages "false";
+        Acquire::GzipIndexes "false";
+        Acquire::CompressionTypes::Order { "gz"; };
+
+        """
 
     /// Roots set up before the app was renamed still say LxTerm in two places a user sees:
     /// Debian's welcome (/etc/motd) and the comment on the machine's name in /etc/hosts.

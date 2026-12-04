@@ -13,8 +13,8 @@ rm -f "$R/etc/resolv.conf"; cp /etc/resolv.conf "$R/etc/resolv.conf"
 # every package list again, ~20 s here); downloaded .debs are still not kept
 [ -f "$R/etc/apt/apt.conf.d/docker-clean" ] && mv "$R/etc/apt/apt.conf.d/docker-clean" "$R/etc/apt/apt.conf.d/docker-clean.disabled"
 printf '%s\n' '// Pocket Distro: apt'"'"'s package cache stays on (docker-clean.disabled turned it off);' \
-    '// downloaded packages are not kept, as before.' 'APT::Keep-Downloaded-Packages "false";' \
-    'Binary::apt::APT::Keep-Downloaded-Packages "false";' > "$R/etc/apt/apt.conf.d/zz-pocketdistro"
+    '// downloaded packages are not kept, as before; lists are fetched as .gz and kept as they are.' 'APT::Keep-Downloaded-Packages "false";' \
+    'Binary::apt::APT::Keep-Downloaded-Packages "false";' 'Acquire::GzipIndexes "false";'     'Acquire::CompressionTypes::Order { "gz"; };' > "$R/etc/apt/apt.conf.d/zz-pocketdistro"
 LXRUN_STATS=1 LXRUN_QUIET=1 timeout 2400 build/lxrun "$R" /bin/sh -c \
     'apt-get update && apt-get install -y --no-install-recommends python3 procps nano less curl ca-certificates tmux fastfetch && apt-get clean'
 LXRUN_QUIET=1 build/lxrun "$R" /usr/bin/python3 -c 'import sys; print("debian python", sys.version.split()[0])'
