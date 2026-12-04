@@ -1991,6 +1991,36 @@
           }
         }
       }
+    },
+    "Keep commands running in the background": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Komutlar arka planda çalışmaya devam etsin"
+          }
+        }
+      }
+    },
+    "When you leave Pocket Distro while a command is working (an install, a download, a build), it keeps running, with its progress on the Lock Screen and in the Dynamic Island. iOS may still stop it when the phone needs the resources; you can stop it there too.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir komut çalışırken (kurulum, indirme, derleme) Pocket Distro'dan çıkarsan çalışmaya devam eder; ilerlemesi kilit ekranında ve Dynamic Island'da görünür. Telefonun kaynağa ihtiyacı olursa iOS yine de durdurabilir; sen de oradan durdurabilirsin."
+          }
+        }
+      }
+    },
+    "Running in Pocket Distro": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pocket Distro'da çalışıyor"
+          }
+        }
+      }
     }
   }
 }

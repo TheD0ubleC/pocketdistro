@@ -101,6 +101,7 @@ struct SettingsView: View {
     @AppStorage("cursorBlink") private var cursorBlink = true
     @AppStorage("distroColours") private var distroColours = true
     @AppStorage("keepAwake") private var keepAwake = true
+    @AppStorage("keepRunning") private var keepRunning = true
     @AppStorage("acceleration") private var acceleration = true
     @State private var size = Settings.fontSize
     @State private var resetting: Distro?
@@ -149,6 +150,13 @@ struct SettingsView: View {
                     Toggle("Keep screen on while a command runs", isOn: $keepAwake)
                 } footer: {
                     Text("iOS pauses Pocket Distro when the screen locks, and a long command (an install, a build) stops until you come back. At the prompt the screen locks as usual.")
+                }
+                if KeepRunning.available {
+                    Section {
+                        Toggle("Keep commands running in the background", isOn: $keepRunning)
+                    } footer: {
+                        Text("When you leave Pocket Distro while a command is working (an install, a download, a build), it keeps running, with its progress on the Lock Screen and in the Dynamic Island. iOS may still stop it when the phone needs the resources; you can stop it there too.")
+                    }
                 }
                 Section {
                     Toggle("Speed-ups", isOn: $acceleration)

@@ -12,7 +12,11 @@ struct LxTermApp: App {
             RootView()
                 .environmentObject(store)
                 .onAppear { store.boot() }
-                .onChange(of: phase) { _, p in if p == .background { store.saveAll() } }
+                .onChange(of: phase) { old, p in
+                    if old == .active, p == .inactive { KeepRunning.shared.leaving(store) }   // (still foreground)
+                    if p == .active { KeepRunning.shared.back() }
+                    if p == .background { store.saveAll() }
+                }
                 .onOpenURL { url in store.receive(url) }
         }
     }

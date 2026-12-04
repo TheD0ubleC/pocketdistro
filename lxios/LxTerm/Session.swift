@@ -225,6 +225,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         lock.lock()
         pending.append(contentsOf: bytes)
         history.append(contentsOf: bytes)
+        lastOutput = Date()
         if history.count > Session.historyMax + 64 * 1024 { history.removeFirst(history.count - Session.historyMax) }
         let schedule = !flushQueued
         flushQueued = true
@@ -245,11 +246,21 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     }
 
     /// A program other than the shell is in the foreground (Awake: the screen stays on).
-    var runningProgram: Bool {
-        guard let handle, !exited else { return false }
+    var runningProgram: Bool { handle != nil && !exited && !Session.shells.contains(program) }
+
+    /// The foreground program's name ("bash" at the prompt).
+    var program: String {
+        guard let handle, !exited else { return "" }
         var buf = [CChar](repeating: 0, count: 64)
         lx_session_title(handle, &buf, 64)
-        return !Session.shells.contains(String(cString: buf))
+        return String(cString: buf)
+    }
+
+    private var lastOutput = Date.distantPast
+    /// Seconds since the shell last printed something (KeepRunning: is the command working?).
+    var secondsSinceOutput: Double {
+        lock.lock(); defer { lock.unlock() }
+        return Date().timeIntervalSince(lastOutput)
     }
 
     private func updateTitle() {

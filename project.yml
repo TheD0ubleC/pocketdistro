@@ -89,6 +89,8 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSLocalNetworkUsageDescription: Programs you run in the terminal (curl, a package manager, ssh, a web server) can connect to devices on your network.
         UIFileSharingEnabled: true
+        BGTaskSchedulerPermittedIdentifiers: [com.heyobi.lxterm.continue.*]   # KeepRunning.swift (iOS 26)
+        UIBackgroundModes: [processing]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true       # the in-app browser opens servers running in Debian (http://localhost)
         CFBundleDocumentTypes:
