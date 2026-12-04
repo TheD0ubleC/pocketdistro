@@ -34,5 +34,6 @@ This is an unofficial project, not made or endorsed by the Debian Project.
 
 EOF
 rm -rf "$R"/var/lib/apt/lists/* "$R/etc/resolv.conf"
+chmod 1777 "$R/tmp" "$R/var/tmp"                              # (a non-root unpack left them 755; after the last lxrun use)
 tar -czf rootfs-debian.tar.gz -C "$R" .
 ls -la rootfs-debian.tar.gz

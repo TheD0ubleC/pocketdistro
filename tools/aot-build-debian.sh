@@ -32,12 +32,13 @@ for cmd in 'apt-cache policy tree' 'apt-get install -s tree' 'apt-get install -s
 done
 echo "== debug symbols (function bounds), natively"
 mount -t proc proc "$R/proc"; mount --rbind /dev "$R/dev"
+chmod 1777 "$R/tmp"                                         # (apt's _apt user writes its temporary files there)
 chroot "$R" /bin/bash -c '. /etc/os-release; echo "deb http://deb.debian.org/debian-debug $VERSION_CODENAME-debug main" > /etc/apt/sources.list.d/lx-debug.list
-apt-get update -qq > /dev/null 2>&1
+apt-get update -qq -o APT::Sandbox::User=root 2>&1 | tail -n 3
 for p in libapt-pkg7.0-dbgsym apt-dbgsym liblz4-1-dbgsym libxxhash0-dbgsym libc6-dbg libstdc++6-dbgsym libgcc-s1-dbgsym \
          dpkg-dbgsym bash-dbgsym zlib1g-dbgsym liblzma5-dbgsym libzstd1-dbgsym libbz2-1.0-dbgsym libgnutls30t64-dbgsym \
          libpython3.13-dbgsym libpython3.13-minimal-dbgsym python3.13-dbgsym libudev1-dbgsym libsystemd0-dbgsym; do
-    apt-get install -y -qq "$p" > /dev/null 2>&1 && echo "   $p" || echo "   (no $p)"
+    apt-get install -y -qq -o APT::Sandbox::User=root "$p" > /dev/null 2>&1 && echo "   $p" || echo "   (no $p)"
 done
 ls /usr/lib/debug/.build-id | wc -l
 rm -f /etc/apt/sources.list.d/lx-debug.list'

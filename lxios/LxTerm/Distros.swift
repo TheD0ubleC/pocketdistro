@@ -178,6 +178,18 @@ struct Distro: Identifiable, Hashable {
         installFastStart(root)
         renameLeftovers(root)
         aptCache(root)
+        tmpModes(root)
+    }
+
+    /// /tmp and /var/tmp are 1777 (anyone writes, only owners delete). The bundled Debian
+    /// root was packed from a non-root unpack that left them 755.
+    static func tmpModes(_ root: URL) {
+        let fm = FileManager.default
+        for dir in ["tmp", "var/tmp"] {
+            let path = root.appendingPathComponent(dir).path
+            guard let mode = (try? fm.attributesOfItem(atPath: path))?[.posixPermissions] as? Int, mode & 0o1777 != 0o1777 else { continue }
+            try? fm.setAttributes([.posixPermissions: 0o1777], ofItemAtPath: path)
+        }
     }
 
     /// Debian's and Ubuntu's Docker images ship apt.conf.d/docker-clean, which turns apt's
