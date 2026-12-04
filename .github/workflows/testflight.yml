@@ -89,6 +89,18 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: aot-debian, path: aot-debian, retention-days: 7 }
 
+  aot-arch:                       # Arch Linux ARM's pacman libraries translated ahead of time (today's builds)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    continue-on-error: true       # (without tables pacman runs interpreted, as before)
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq bc > /dev/null
+          sudo sh tools/aot-build-arch.sh "$RUNNER_TEMP" aot-arch
+      - uses: actions/upload-artifact@v4
+        with: { name: aot-arch, path: aot-arch, retention-days: 7 }
+
   prepare:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -110,7 +122,7 @@ jobs:
         run: node scripts/asc.cjs next-build-number "${{ steps.app.outputs.app_id }}" "${{ github.run_number }}"
 
   build:
-    needs: [roots, prepare, web, aot, aot-debian]
+    needs: [roots, prepare, web, aot, aot-debian, aot-arch]
     runs-on: xcode-27
     timeout-minutes: 75
     env:
@@ -132,13 +144,17 @@ jobs:
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with: { name: aot-debian, path: aot-debian }
-      - name: AOT tables together (AlmaLinux's and Debian's)
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: { name: aot-arch, path: aot-arch }
+      - name: AOT tables together (AlmaLinux's, Debian's and Arch's)
         run: |
           mkdir -p aot
           cp aot-debian/aot_*.c aot/ 2>/dev/null || true
+          cp aot-arch/aot_*.c aot/ 2>/dev/null || true
           ls aot/aot_*.c > /dev/null 2>&1 || exit 0
           names=$(for f in aot/aot_*.c; do n=$(basename "$f" .c); [ "$n" = aot_table ] || echo "$n"; done)
-          { echo '/* Generated: every AOT table (tools/aot-build.sh, tools/aot-build-debian.sh). */'
+          { echo '/* Generated: every AOT table (tools/aot-build.sh, tools/aot-build-debian.sh, tools/aot-build-arch.sh). */'
             echo '#ifdef AOI_AOT'; echo '#include "aot.h"'
             for n in $names; do echo "extern const struct aoi_aot_lib $n;"; done
             printf 'const struct aoi_aot_lib *const aoi_aot_libs[] = {'; for n in $names; do printf ' &%s,' "$n"; done; echo ' 0 };'

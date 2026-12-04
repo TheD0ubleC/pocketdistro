@@ -58,11 +58,96 @@ def functions(d, secs):
     return [], False
 
 
+def _uleb(d, p):
+    r = sh = 0
+    while True:
+        b = d[p]; p += 1
+        r |= (b & 0x7f) << sh; sh += 7
+        if b < 0x80:
+            return r, p
+
+
+def _ptr(d, p, enc, sec_va, sec_off):
+    """A DWARF-encoded pointer at file offset p: (value, next p); None for an unknown encoding."""
+    fmt = enc & 0x0f
+    if fmt in (0x0, 0x4, 0xc):
+        v, n = struct.unpack_from("<q" if fmt == 0xc else "<Q", d, p)[0], 8
+    elif fmt in (0x3, 0xb):
+        v, n = struct.unpack_from("<i" if fmt == 0xb else "<I", d, p)[0], 4
+    elif fmt in (0x2, 0xa):
+        v, n = struct.unpack_from("<h" if fmt == 0xa else "<H", d, p)[0], 2
+    else:
+        return None, p
+    if enc & 0x70 == 0x10:                                   # pc-relative
+        v += sec_va + (p - sec_off)
+    return v & 0xffffffffffffffff, p + n
+
+
+def eh_functions(d, secs):
+    """Function bounds from .eh_frame (every function has an FDE): for stripped libraries,
+    whose static functions .dynsym does not show (Arch Linux ARM has no debug packages)."""
+    shstrndx = struct.unpack_from("<H", d, 0x3e)[0]
+    names = secs[shstrndx][4] if shstrndx < len(secs) else None
+    eh = None
+    for s in secs:
+        if names is not None and d[names + s[0]:d.index(b"\0", names + s[0])] == b".eh_frame":
+            eh = s
+    if not eh:
+        return []
+    va, off, size = eh[3], eh[4], eh[5]
+    p, end, cies, out = off, off + size, {}, []
+    try:
+        while p + 8 <= end:
+            length = struct.unpack_from("<I", d, p)[0]
+            if length == 0 or length == 0xffffffff:
+                break
+            nxt, cid = p + 4 + length, struct.unpack_from("<I", d, p + 4)[0]
+            if cid == 0:                                     # a CIE: its FDE pointer encoding
+                q = p + 9
+                e = d.index(b"\0", q); aug = d[q:e].decode(); q = e + 1
+                _, q = _uleb(d, q); _, q = _uleb(d, q)       # code and data alignment
+                q = q + 1 if d[p + 8] == 1 else _uleb(d, q)[1]
+                enc = 0
+                if aug.startswith("z"):
+                    _, q = _uleb(d, q)
+                    for ch in aug[1:]:
+                        if ch == "R": enc = d[q]; q += 1
+                        elif ch == "L": q += 1
+                        elif ch == "P":
+                            pe = d[q]; q += 1
+                            _, q = _ptr(d, q, pe & 0x0f, va, off)
+                cies[p] = enc
+            else:                                            # an FDE: its function
+                enc = cies.get(p + 4 - cid)
+                if enc is not None:
+                    start, q = _ptr(d, p + 8, enc, va, off)
+                    rng, _ = _ptr(d, q, enc & 0x0f, va, off)
+                    if start and rng:
+                        out.append((start, rng))
+            p = nxt
+    except (IndexError, struct.error, ValueError):
+        pass
+    return sorted(out)
+
+
+def merge_eh(syms, eh):
+    """.dynsym's names on .eh_frame's bounds; a function it does not name shows as ~ the one before."""
+    named = {s[0]: s for s in syms}
+    out, last = [], "?"
+    for start, size in eh:
+        if start in named:
+            last = named[start][2]
+            out.append((start, size, last))
+        else:
+            out.append((start, size, "~" + last))
+    return out
+
+
 class Lib:
     def __init__(self, root, path):
         self.name = os.path.basename(path)
         host = root + path
-        self.loads, self.syms, self.full = [], [], False
+        self.loads, self.syms, self.full, self.starts = [], [], False, []   # (not an ELF file, e.g. [lxfast]: no names)
         try:
             d, self.loads, secs = elf(host)
         except Exception:
@@ -86,6 +171,10 @@ class Lib:
                 pass
         if not self.syms:
             self.syms, self.full = functions(d, secs)
+        if not self.full:
+            eh = eh_functions(d, secs)
+            if eh:
+                self.syms = merge_eh(self.syms, eh)
         self.starts = [s[0] for s in self.syms]
 
     def name_of(self, off):
