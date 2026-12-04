@@ -143,8 +143,7 @@ jobs:
             for n in $names; do echo "extern const struct aoi_aot_lib $n;"; done
             printf 'const struct aoi_aot_lib *const aoi_aot_libs[] = {'; for n in $names; do printf ' &%s,' "$n"; done; echo ' 0 };'
             echo '#endif'; } > aot/aot_table.tmp && mv aot/aot_table.tmp aot/aot_table.c
-          echo "$names" | tr '
-' ' '
+          echo $names
       - name: Licenses and Xcode project
         run: |
           mkdir -p licenses && cp LICENSE NOTICE.md licenses/
