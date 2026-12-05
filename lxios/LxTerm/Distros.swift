@@ -174,6 +174,13 @@ struct Distro: Identifiable, Hashable {
         let text = "# Pocket Distro: services enabled with systemctl start again when a tab opens (/usr/local/bin/systemctl)\n"
             + "[ -d /etc/lxterm/autostart ] && [ -x /usr/local/bin/systemctl ] && (/usr/local/bin/systemctl --lxterm-autostart >/dev/null 2>&1 &)\n"
         if (try? String(contentsOf: hook, encoding: .utf8)) != text { try? Data(text.utf8).write(to: hook) }
+        // ~/.local/bin first in PATH even before it exists: `claude install` (Claude Code),
+        // `pip install --user` and `npm` put programs there, and Debian's ~/.profile adds it
+        // only if it already existed when the tab opened ("claude: command not found").
+        let pathHook = profile.appendingPathComponent("pocketdistro-path.sh")
+        let pathText = "# Pocket Distro: programs installed for this user (claude install, pip --user) are found at once\n"
+            + "case \":$PATH:\" in *\":$HOME/.local/bin:\"*) ;; *) PATH=\"$HOME/.local/bin:$PATH\"; export PATH ;; esac\n"
+        if (try? String(contentsOf: pathHook, encoding: .utf8)) != pathText { try? Data(pathText.utf8).write(to: pathHook) }
         nameInHosts(root)
         installFastStart(root)
         renameLeftovers(root)
