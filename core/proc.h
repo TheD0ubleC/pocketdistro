@@ -37,6 +37,7 @@ struct aoi_proc_fd {
     int nreq;                       /* AOI_FD_DNS: bytes of the request so far, in req */
     char *req;
     int seals;                      /* memfd: F_ADD_SEALS so far (not enforced) */
+    unsigned pipesz;                /* a pipe: F_SETPIPE_SZ (0: 65536) */
     int64_t tnext, tint;            /* AOI_FD_TIMERFD: next expiry (monotonic ns, 0: disarmed), interval */
     int tclock;                     /* AOI_FD_TIMERFD: its clock (0 realtime, else monotonic) */
     int evid;                       /* AOI_FD_EVENTFD: its counter in aoi_proc.ev (0: f->count, unshared) */
@@ -186,6 +187,7 @@ struct aoi_proc {
     int trace_shared;               /* trace is the parent's FILE: not closed here */
     uint32_t cred[6];               /* real, effective, saved uid; the same for gid (0: root) */
     int ctty;                       /* controlling terminal: /dev/pts/(ctty-1), 0: the console */
+    int oom_adj;                    /* /proc/PID/oom_score_adj as last written (-1000..1000) */
     uint32_t umask;                 /* Linux mode: the file mode creation mask */
     int64_t itimer_at, itimer_iv;   /* ITIMER_REAL: when SIGALRM is due (0: off), its interval */
     volatile int stopped;           /* job control: stopped by this signal (SIGTSTP...), 0: running */
@@ -198,6 +200,7 @@ struct aoi_proc {
 /* Every guest thread's state, pc, lr and frame-pointer backtrace, to p->log
  * (/dev/aoi_threads; the host after the app stops on a fault). */
 void aoi_proc_log_threads(struct aoi_proc *p);
+void aoi_lx_dump(FILE *o);              /* Linux processes, futex waiters, locks (SIGUSR2 in lxrun) */
 
 /* Loads `path` (a guest path) with argv/envp into a fresh process. NULL on success. */
 const char *aoi_proc_exec(struct aoi_proc *p, const char *root, const char *path,

@@ -37,6 +37,7 @@
 #endif
 #include <poll.h>
 #include <signal.h>
+#include <sys/file.h>
 #include <sys/ioctl.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
@@ -83,6 +84,8 @@ static int lx_stopped_wait(struct aoi_proc *p);
 static char lx_procdir[AOI_PATH];               /* Linux mode: the host tree behind /proc */
 static int64_t lx_boot_ns;                       /* Linux mode: when the first process started */
 static void lx_proc_refresh(void);
+static void lx_piddir(const char *base, const char *name);
+static pthread_mutex_t lx_proc_mu;                /* (defined with its initializer below) */
 static int lx_proc_file(struct aoi_proc *p, const char *g, FILE *t);
 static int lx_proc_link(struct aoi_proc *p, const char *g, char *out, size_t n);
 
@@ -405,9 +408,17 @@ static int resolve(struct aoi_proc *p, const char *base, const char *path, int f
 /* dirfd + path -> resolved guest path. */
 static int at_path(struct aoi_proc *p, int64_t dirfd, uint64_t upath, int follow, char *out)
 {
-    char path[AOI_PATH];
+    char big[4096], path[AOI_PATH];                        /* (PATH_MAX; repeated slashes fold into AOI_PATH) */
     const char *base = p->cwd;
-    if (!gstr(p, upath, path, sizeof path)) return L_EFAULT;
+    size_t i, j;
+    if (!gstr(p, upath, big, sizeof big))                  /* readable to PATH_MAX: too long (LTP chdir02) */
+        return gp(p, upath + sizeof big - 1, 1, AOI_PROT_R) && gp(p, upath, 1, AOI_PROT_R) ? L_ENAMETOOLONG : L_EFAULT;
+    for (i = j = 0; big[i]; i++) {
+        if (big[i] == '/' && j && path[j - 1] == '/') continue;
+        if (j >= sizeof path - 1) return L_ENAMETOOLONG;
+        path[j++] = big[i];
+    }
+    path[j] = 0;
     if (path[0] != '/' && dirfd != -100) {                 /* not AT_FDCWD */
         if (dirfd < 0 || dirfd >= AOI_PROC_FDS || !p->fd[dirfd].used) return L_EBADF;
         base = p->fd[dirfd].path;
@@ -420,7 +431,21 @@ static void to_host(struct aoi_proc *p, const char *g, char *out)
 {
     if (p->linux_mode && !strncmp(g, "/proc", 5) && (!g[5] || g[5] == '/')) {   /* Linux mode: the live /proc tree */
         lx_proc_refresh();
-        if (lx_procdir[0] && join(out, AOI_PATH, lx_procdir, g + 5)) return;
+        if (lx_procdir[0] && join(out, AOI_PATH, lx_procdir, g + 5)) {
+            if (g[5] == '/' && g[6] >= '1' && g[6] <= '9') {      /* a process newer than the last refresh */
+                int pid = atoi(g + 6);                             /* (300 ms): its directory now (a forked */
+                char d[AOI_PATH], nm[16];                          /* child's /proc/PID/oom_score_adj: LTP) */
+                struct stat st;
+                snprintf(nm, sizeof nm, "%d", pid);
+                snprintf(d, sizeof d, "%s/%s", lx_procdir, nm);
+                if (stat(d, &st) && (pid == PID(p) || aoi_proc_alive(pid))) {
+                    pthread_mutex_lock(&lx_proc_mu);
+                    lx_piddir(lx_procdir, nm);
+                    pthread_mutex_unlock(&lx_proc_mu);
+                }
+            }
+            return;
+        }
     }
     if (is_passthrough(g)) join(out, AOI_PATH, "", g);
     else host_path(p, g, out);
@@ -435,7 +460,7 @@ static int fd_new(struct aoi_proc *p, int host, const char *path, int min)
         if (!p->fd[i].used) {
             p->fd[i].used = 1; p->fd[i].host = host; p->fd[i].dir = NULL; p->fd[i].kind = AOI_FD_FILE;
             p->fd[i].nonblock = 0; p->fd[i].count = 0; p->fd[i].sem = 0; p->fd[i].ep = NULL;
-            p->fd[i].pair = p->fd[i].end = p->fd[i].ptype = p->fd[i].seals = p->fd[i].evid = p->fd[i].cloexec = 0;
+            p->fd[i].pair = p->fd[i].end = p->fd[i].ptype = p->fd[i].seals = p->fd[i].pipesz = p->fd[i].evid = p->fd[i].cloexec = 0;
             if (p->fd[i].path != path) join(p->fd[i].path, AOI_PATH, "", path);
             return i;
         }
@@ -819,12 +844,142 @@ const char *aoi_proc_exec(struct aoi_proc *p, const char *root, const char *path
     return NULL;
 }
 
+/* ---------- POSIX record locks (fcntl F_GETLK, F_SETLK, F_SETLKW) between guest processes ----------
+ * The guest's processes share one host process, where fcntl locks never conflict: one table
+ * here instead, by file (dev, ino) and owner (the process). dpkg's lock file, SQLite in two
+ * processes, LTP's fcntl tests. A process's locks on a file go when it closes any descriptor
+ * of that file, and all of them when it ends; a child does not inherit them. */
+struct lx_rlock { dev_t dev; ino_t ino; int pid, type; uint64_t s, e; };   /* [s, e); e = ~0: to the end */
+#define LX_RLOCKS 2048
+#define L_ENOLCK 37
+static struct lx_rlock lx_rl[LX_RLOCKS];
+static int lx_nrl;
+static pthread_mutex_t lx_rl_mu = PTHREAD_MUTEX_INITIALIZER;
+
+/* Another owner's lock in the way of (type, [s, e)): its index, or -1. (lx_rl_mu held) */
+static int rl_conflict(dev_t dev, ino_t ino, int pid, int type, uint64_t s, uint64_t e)
+{
+    int i;
+    for (i = 0; i < lx_nrl; i++) {
+        const struct lx_rlock *l = &lx_rl[i];
+        if (l->dev == dev && l->ino == ino && l->pid != pid && l->s < e && s < l->e && (type == 1 || l->type == 1)) return i;
+    }
+    return -1;
+}
+
+/* The owner's locks on the file lose [s, e), split where needed. 0, or -1: the table is full. */
+static int rl_cut(dev_t dev, ino_t ino, int pid, uint64_t s, uint64_t e)
+{
+    int i;
+    for (i = 0; i < lx_nrl; i++) {
+        struct lx_rlock *l = &lx_rl[i];
+        if (l->dev != dev || l->ino != ino || l->pid != pid || l->e <= s || e <= l->s) continue;
+        if (l->s < s && e < l->e) {                                /* from the middle: two pieces */
+            if (lx_nrl == LX_RLOCKS) return -1;
+            lx_rl[lx_nrl] = *l;
+            lx_rl[lx_nrl].s = e;
+            lx_nrl++;
+            l->e = s;
+        } else if (l->s < s) l->e = s;
+        else if (e < l->e) l->s = e;
+        else { lx_rl[i] = lx_rl[--lx_nrl]; i--; }
+    }
+    return 0;
+}
+
+/* Lock (type 0 F_RDLCK, 1 F_WRLCK) or unlock (2) [s, e): 0, L_EAGAIN or L_ENOLCK. */
+static int rl_set(dev_t dev, ino_t ino, int pid, int type, uint64_t s, uint64_t e)
+{
+    int i;
+    if (type != 2 && rl_conflict(dev, ino, pid, type, s, e) >= 0) return L_EAGAIN;
+    if (rl_cut(dev, ino, pid, s, e)) return L_ENOLCK;
+    if (type == 2) return 0;
+    for (i = 0; i < lx_nrl; i++) {                                 /* touching ones of the same type merge */
+        struct lx_rlock *l = &lx_rl[i];
+        if (l->dev == dev && l->ino == ino && l->pid == pid && l->type == type && (l->e == s || e == l->s)) {
+            if (l->s < s) s = l->s;
+            if (l->e > e) e = l->e;
+            lx_rl[i] = lx_rl[--lx_nrl];
+            i--;
+        }
+    }
+    if (lx_nrl == LX_RLOCKS) return L_ENOLCK;
+    lx_rl[lx_nrl].dev = dev; lx_rl[lx_nrl].ino = ino; lx_rl[lx_nrl].pid = pid;
+    lx_rl[lx_nrl].type = type; lx_rl[lx_nrl].s = s; lx_rl[lx_nrl].e = e;
+    lx_nrl++;
+    return 0;
+}
+
+/* A process's locks: on one file (st), or all of them (NULL). */
+static void rl_release(int pid, const struct stat *st)
+{
+    int i;
+    pthread_mutex_lock(&lx_rl_mu);
+    for (i = 0; i < lx_nrl; i++)
+        if (lx_rl[i].pid == pid && (!st || (lx_rl[i].dev == st->st_dev && lx_rl[i].ino == st->st_ino))) {
+            lx_rl[i] = lx_rl[--lx_nrl];
+            i--;
+        }
+    pthread_mutex_unlock(&lx_rl_mu);
+}
+
+/* Shared futexes (no FUTEX_PRIVATE_FLAG): the waiter may be in another process, which
+ * futex_wake (this process's threads) never sees. Waiters are kept here by the word's
+ * identity: its file and offset when in a shared mapping (p->shm), else this process and
+ * the address. A waiter looks at its entry every 1 ms (block_and_retry); a wake marks it.
+ * LTP's checkpoints (a futex in /dev/shm, parent and child), process-shared mutexes. */
+struct lx_fw { uint64_t k0, k1, k2; struct aoi_proc *p; int tid, woken; uint32_t val, bits; int64_t deadline; };
+#define LX_FW 256
+static struct lx_fw lx_fw[LX_FW];
+static int lx_nfw;
+static pthread_mutex_t lx_fw_mu = PTHREAD_MUTEX_INITIALIZER;
+
+static void futex_key(struct aoi_proc *p, uint64_t addr, uint64_t k[3])
+{
+    int i;
+    for (i = 0; i < p->nshm; i++)
+        if (addr >= p->shm[i].addr && addr < p->shm[i].addr + p->shm[i].len) {
+            struct stat st;
+            if (fstat(p->shm[i].fd, &st)) break;
+            k[0] = (uint64_t)st.st_dev + 1; k[1] = (uint64_t)st.st_ino; k[2] = p->shm[i].off + (addr - p->shm[i].addr);
+            return;
+        }
+    k[0] = 0; k[1] = (uint64_t)(uintptr_t)p; k[2] = addr;
+}
+
+/* Wakes up to n shared-futex waiters on the word at addr; how many. */
+static int futex_wake_shared(struct aoi_proc *p, uint64_t addr, int n, uint32_t bits)
+{
+    uint64_t k[3];
+    int i, woken = 0;
+    futex_key(p, addr, k);
+    pthread_mutex_lock(&lx_fw_mu);
+    for (i = 0; i < lx_nfw && woken < n; i++)
+        if (!lx_fw[i].woken && lx_fw[i].k0 == k[0] && lx_fw[i].k1 == k[1] && lx_fw[i].k2 == k[2] && (lx_fw[i].bits & bits)) {
+            lx_fw[i].woken = 1;
+            woken++;
+        }
+    pthread_mutex_unlock(&lx_fw_mu);
+    if (woken) aoi_wake_seq++;
+    return woken;
+}
+
+static void futex_forget(struct aoi_proc *p)
+{
+    int i;
+    pthread_mutex_lock(&lx_fw_mu);
+    for (i = 0; i < lx_nfw; i++) if (lx_fw[i].p == p) { lx_fw[i] = lx_fw[--lx_nfw]; i--; }
+    pthread_mutex_unlock(&lx_fw_mu);
+}
+
 static void children_free(struct aoi_proc *p);
 
 void aoi_proc_free(struct aoi_proc *p)
 {
     int i;
     if (p->linux_mode) lx_unregister(p);                           /* no more signals from other processes */
+    if (p->linux_mode) rl_release(PID(p), NULL);                   /* its record locks */
+    if (lx_nfw) futex_forget(p);                                   /* its shared-futex waits */
     children_free(p);
     aoi_binder_free(p);
     if (p->input_w > 0) { close(p->input_w); p->input_w = 0; }
@@ -1418,7 +1573,7 @@ static uint64_t self_cpu_ns(struct aoi_proc *p)
 static void trace_sys(struct aoi_proc *p, uint64_t nr, uint64_t r)
 {
     if (!p->trace) return;
-    fprintf(p->trace, "[sys] %3llu(%#llx, %#llx, %#llx, %#llx) = %lld\n", (unsigned long long)nr,
+    fprintf(p->trace, "[sys %d] %3llu(%#llx, %#llx, %#llx, %#llx) = %lld\n", p->th[p->cur].tid, (unsigned long long)nr,
             (unsigned long long)p->cpu.x[0], (unsigned long long)p->cpu.x[1],
             (unsigned long long)p->cpu.x[2], (unsigned long long)p->cpu.x[3], (long long)r);
 }
@@ -1654,6 +1809,8 @@ static int proc_file(struct aoi_proc *p, const char *g)
     } else if (!strcmp(g, "/proc/cpuinfo")) {
         fprintf(t, "processor\t: 0\nBogoMIPS\t: 48.00\nFeatures\t: fp asimd aes pmull sha1 sha2 crc32 atomics\nCPU implementer\t: 0x61\n"
                    "CPU architecture: 8\nCPU variant\t: 0x0\nCPU part\t: 0x000\nCPU revision\t: 0\n\n");
+    } else if (!strcmp(g, "/proc/sys/fs/pipe-max-size")) {         /* (F_SETPIPE_SZ: LTP fcntl30) */
+        fprintf(t, "1048576\n");
     } else if (!strcmp(g, "/proc/sys/kernel/randomize_va_space")) {
         fprintf(t, "2\n");
     } else if (!strcmp(g, "/proc/sys/kernel/random/boot_id")) {   /* libcutils' ashmem names its regions with it */
@@ -1672,14 +1829,50 @@ static int proc_file(struct aoi_proc *p, const char *g)
     return fd;
 }
 
+static uint64_t sys_mmap_f(struct aoi_proc *p, uint64_t addr, uint64_t len, int prot, int flags,
+                           int64_t fd, uint64_t off, struct aoi_proc_fd *anon);
+
+/* MAP_SHARED | MAP_ANONYMOUS (Linux programs): an unlinked host file mapped shared, so
+ * it stays one memory across fork (it was a copy per process; LTP's harness, python's
+ * multiprocessing, process-shared mutexes). */
 static uint64_t sys_mmap(struct aoi_proc *p, uint64_t addr, uint64_t len, int prot, int flags,
                          int64_t fd, uint64_t off)
+{
+    if ((flags & 0x20) && (flags & 3) == 1 && p->linux_mode && len && len < ((uint64_t)1 << 40)) {
+        static struct aoi_proc_fd anon;                            /* (too big for the stack; under lx_anon_mu) */
+        static pthread_mutex_t lx_anon_mu = PTHREAD_MUTEX_INITIALIZER;
+        char h[AOI_PATH];
+        const char *td = getenv("TMPDIR");
+        uint64_t r;
+        int d;
+        snprintf(h, sizeof h, "%s/.lxshm-XXXXXX", td && *td ? td : "/tmp");
+        if ((d = mkstemp(h)) >= 0) {
+            unlink(h);
+            if (!ftruncate(d, (off_t)up(len, SHARED_PAGE))) {
+                pthread_mutex_lock(&lx_anon_mu);
+                memset(&anon, 0, sizeof anon);
+                anon.host = d; anon.kind = AOI_FD_FILE;
+                snprintf(anon.path, sizeof anon.path, "/dev/zero (deleted)");
+                r = sys_mmap_f(p, addr, len, prot, flags & ~0x20, -1, 0, &anon);
+                pthread_mutex_unlock(&lx_anon_mu);
+                close(d);                                          /* (the mapping and p->shm keep it) */
+                return r;
+            }
+            close(d);
+        }
+    }
+    return sys_mmap_f(p, addr, len, prot, flags, fd, off, NULL);
+}
+
+static uint64_t sys_mmap_f(struct aoi_proc *p, uint64_t addr, uint64_t len, int prot, int flags,
+                           int64_t fd, uint64_t off, struct aoi_proc_fd *anon)
 {
     int fixed = (flags & 0x10) != 0, noreplace = (flags & 0x100000) != 0, shared = 0;
     uint64_t a, i;
     struct aoi_proc_fd *f = NULL;
     if (!len || off % PAGE) return err(L_EINVAL);
-    if (!(flags & 0x20)) {                                         /* file mapping */
+    if (anon) { f = anon; shared = 1; }
+    else if (!(flags & 0x20)) {                                    /* file mapping */
         if (!(f = fd_get(p, (uint64_t)fd))) return err(L_EBADF);
         if (f->kind == AOI_FD_BINDER) {                            /* the binder receive buffer */
             a = aoi_vm_map(&p->vm, fixed ? addr : (addr ? down(addr, PAGE) : 0), len, prot & 7, fixed);
@@ -1689,6 +1882,12 @@ static uint64_t sys_mmap(struct aoi_proc *p, uint64_t addr, uint64_t len, int pr
         if ((flags & 3) == 1 && (prot & 2) && (f->seals & 0x18))   /* MAP_SHARED, PROT_WRITE on a memfd sealed */
             return err(L_EPERM);                                   /* F_SEAL_(FUTURE_)WRITE: how Chromium tells
                                                                     * a read-only region (ashmem_get_prot_region) */
+        if (p->linux_mode && f->kind == AOI_FD_FILE) {             /* the access the mapping needs (LTP mmap06) */
+            int hf = fcntl(f->host, F_GETFL);
+            if (hf >= 0 && ((hf & O_ACCMODE) == O_WRONLY
+                            || ((flags & 3) == 1 && (prot & 2) && ((hf & O_ACCMODE) != O_RDWR || (hf & O_APPEND)))))
+                return err(L_EACCES);
+        }
         if ((flags & 3) == 1 && (fcntl(f->host, F_GETFL) & O_ACCMODE) == O_RDWR)
             shared = 1;                                            /* MAP_SHARED, writable fd: the file's own pages */
     }
@@ -3713,6 +3912,37 @@ static void lx_register(struct aoi_proc *p)
     pthread_mutex_unlock(&lx_mu);
 }
 
+/* Every Linux process's threads, the shared-futex waiters and the record locks, to o
+ * (lxrun on SIGUSR2: a hang that tracing hides). Read without locks: debugging only. */
+void aoi_lx_dump(FILE *o)
+{
+    static const char *st[] = { "free", "run", "futex", "sleep" };
+    char w[256], w2[256];
+    int i, k;
+    for (i = 0; i < LX_PROCS; i++) {
+        struct aoi_proc *p = lx_procs[i];
+        if (!p) continue;
+        fprintf(o, "[dump] process %d (ppid %d) %s\n", PID(p), p->ppid, p->vf ? "(vfork child running)" : "");
+        for (k = 0; k < AOI_PROC_THREADS; k++) {
+            struct aoi_thread *t = &p->th[k];
+            struct aoi_cpu *c = k == p->cur ? &p->cpu : &t->cpu;
+            if (t->state == AOI_T_FREE) continue;
+            fprintf(o, "[dump]   thread %d \"%.15s\" %s%s restart %d futex %#llx x8 %llu x0 %#llx x1 %#llx: pc %s, lr %s\n",
+                    t->tid, t->comm, st[t->state & 3], k == p->cur ? " (current)" : "", t->restart,
+                    (unsigned long long)t->futex_addr, (unsigned long long)c->x[8], (unsigned long long)c->x[0],
+                    (unsigned long long)c->x[1], aoi_proc_where(p, c->pc, w, sizeof w), aoi_proc_where(p, c->x[30], w2, sizeof w2));
+        }
+    }
+    for (i = 0; i < lx_nfw; i++)
+        fprintf(o, "[dump] futex waiter pid %d tid %d key %llx:%llx:%llx val %u woken %d\n", PID(lx_fw[i].p), lx_fw[i].tid,
+                (unsigned long long)lx_fw[i].k0, (unsigned long long)lx_fw[i].k1, (unsigned long long)lx_fw[i].k2,
+                lx_fw[i].val, lx_fw[i].woken);
+    for (i = 0; i < lx_nrl; i++)
+        fprintf(o, "[dump] record lock pid %d ino %llu type %d [%llu, %llu)\n", lx_rl[i].pid, (unsigned long long)lx_rl[i].ino,
+                lx_rl[i].type, (unsigned long long)lx_rl[i].s, (unsigned long long)lx_rl[i].e);
+    fflush(o);
+}
+
 static void lx_unregister(struct aoi_proc *p)
 {
     int i;
@@ -4071,7 +4301,7 @@ static int lx_proc_dir(struct aoi_proc *p, const char *g)
 
 /* What /proc/<pid>/... shows of a process, copied under the registry's lock. */
 struct lx_pinfo {
-    int pid, ppid, pgid, sid, tty, nthreads, fg;
+    int pid, ppid, pgid, sid, tty, nthreads, fg, oom_adj;
     char state, comm[16], cmdline[AOI_PATH], exe[AOI_PATH], cwd[AOI_PATH];
     size_t cmdline_len;
     uint64_t steps, rss, vsize;
@@ -4084,7 +4314,7 @@ static void lx_pinfo_of(struct aoi_proc *q, struct lx_pinfo *o)
     int i, busy = 0;
     const char *b = strrchr(q->exe, '/');
     memset(o, 0, sizeof *o);
-    o->pid = PID(q); o->ppid = q->ppid ? q->ppid : 1; o->pgid = q->pgid; o->sid = q->sid;
+    o->pid = PID(q); o->ppid = q->ppid ? q->ppid : 1; o->pgid = q->pgid; o->sid = q->sid; o->oom_adj = q->oom_adj;
     for (i = 0; i < AOI_PROC_THREADS; i++)
         if (q->th[i].state != AOI_T_FREE) { o->nthreads++; if (q->th[i].state == AOI_T_RUN) busy = 1; }
     o->state = q->stopped ? 'T' : busy ? 'R' : 'S';
@@ -4178,7 +4408,7 @@ static int lx_proc_file(struct aoi_proc *p, const char *g, FILE *t)
             fprintf(t, "rootfs / ext4 rw,relatime 0 0\nproc /proc proc rw,nosuid,nodev,noexec 0 0\n"
                        "devpts /dev/pts devpts rw,nosuid,noexec 0 0\ntmpfs /dev/shm tmpfs rw,nosuid,nodev 0 0\n");
         else if (!strcmp(f, "io")) fprintf(t, "rchar: 0\nwchar: 0\nsyscr: 0\nsyscw: 0\nread_bytes: 0\nwrite_bytes: 0\n");
-        else if (!strcmp(f, "oom_score_adj")) fprintf(t, "0\n");
+        else if (!strcmp(f, "oom_score_adj")) fprintf(t, "%d\n", o.oom_adj);
         else if (!strcmp(f, "cgroup")) fprintf(t, "0::/\n");
         else if (!strcmp(f, "limits")) fprintf(t, "Limit                     Soft Limit           Hard Limit           Units\n"
                                                   "Max open files            256                  256                  files\n");
@@ -4856,6 +5086,24 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         }
         if (f->kind == AOI_FD_DNS) { r = dns_write(p, f, a1, a2); break; }
         if (f->kind == AOI_FD_TTY || f->kind == AOI_FD_PTM) { r = tty_write(p, f, a1, a2); break; }
+        if (p->linux_mode && !strncmp(f->path, "/proc/", 6) && strstr(f->path, "/oom_score_adj")) {   /* kept per */
+            char b[24];                                            /* process, read back (LTP's harness writes */
+            const char *s = f->path + 6;                           /* -1000 and checks) */
+            uint64_t n = a2 < sizeof b - 1 ? a2 : sizeof b - 1;
+            long v;
+            int pid;
+            struct aoi_proc *q;
+            if (!get(p, a1, b, n)) { r = err(L_EFAULT); break; }
+            b[n] = 0;
+            v = strtol(b, NULL, 10);
+            if (v < -1000 || v > 1000) { r = err(L_EINVAL); break; }
+            pid = !strncmp(s, "self", 4) || !strncmp(s, "thread-self", 11) ? PID(p) : atoi(s);
+            pthread_mutex_lock(&lx_mu);
+            if ((q = pid == PID(p) ? p : lx_find(pid))) q->oom_adj = (int)v;
+            pthread_mutex_unlock(&lx_mu);
+            r = q ? a2 : err(L_ESRCH);
+            break;
+        }
         if (f->host <= 2) fflush(stdout);
         r = a2 ? (uint64_t)xfer(p, f->host, a1, a2, 0, nr == NR_write ? -1 : (int64_t)a3) : 0;
         if (r == err(L_EAGAIN) && (f->kind == AOI_FD_PIPE || f->kind == AOI_FD_INET) && !f->nonblock)
@@ -5058,6 +5306,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
     }
     case NR_close:
         if (!(f = fd_get(p, a0))) { r = err(L_EBADF); break; }
+        if (lx_nrl && f->kind == AOI_FD_FILE) { struct stat hs; if (!fstat(f->host, &hs)) rl_release(PID(p), &hs); }
         if (a0 > 2 || p->own_stdio || p->vf) { if (f->dir) closedir(f->dir); close(f->host); }
         if (f->kind == AOI_FD_EPOLL) epoll_unref(f->ep);
         if (f->kind == AOI_FD_EVENTFD) ev_ref(p, f, -1);
@@ -5225,20 +5474,68 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         }
         case 1: r = (uint64_t)f->cloexec; break;                   /* F_GETFD */
         case 2: f->cloexec = (int)(a2 & 1); r = 0; break;          /* F_SETFD: (what a child's execve keeps) */
-        case 3: r = 2 | (f->nonblock ? 04000 : 0); break;          /* F_GETFL: O_RDWR (+ O_NONBLOCK) */
-        case 4: f->nonblock = (a2 & 04000) != 0; r = 0; break;     /* F_SETFL: O_NONBLOCK is what counts */
-        case 5: case 36: {                                         /* F_GETLK, F_OFD_GETLK: nothing in the way */
-            uint16_t unlck = 2;                                    /* (one process: POSIX locks never conflict) */
-            r = put(p, a2, &unlck, 2) ? 0 : err(L_EFAULT);
+        case 3: {                                                  /* F_GETFL: a file's access mode and O_APPEND */
+            int hf = f->kind == AOI_FD_FILE ? fcntl(f->host, F_GETFL) : -1;   /* as opened (LTP fcntl01); */
+            r = (uint64_t)(hf < 0 ? 2 : (hf & O_ACCMODE) == O_RDONLY ? 0 : (hf & O_ACCMODE) == O_WRONLY ? 1 : 2)
+                | (hf >= 0 && (hf & O_APPEND) ? 02000 : 0) | (f->nonblock ? 04000 : 0);   /* others: O_RDWR */
             break;
         }
-        case 6: case 7: case 37: case 38: r = 0; break;            /* F_SETLK(W), F_OFD_SETLK(W): granted (SQLite) */
+        case 4: f->nonblock = (a2 & 04000) != 0; r = 0; break;     /* F_SETFL: O_NONBLOCK is what counts */
+        case 5: case 6: case 7: case 36: case 37: case 38: {       /* F_(OFD_)GETLK, SETLK, SETLKW: lx_rl */
+            unsigned char fl[32]; int16_t ty, wh; int64_t s0, len; uint64_t s, e; struct stat fs; int hf, k, own;
+            if (!get(p, a2, fl, 32)) { r = err(L_EFAULT); break; }
+            memcpy(&ty, fl, 2); memcpy(&wh, fl + 2, 2); memcpy(&s0, fl + 8, 8); memcpy(&len, fl + 16, 8);
+            if (ty < 0 || ty > 2 || wh < 0 || wh > 2) { r = err(L_EINVAL); break; }
+            if (f->kind != AOI_FD_FILE || fstat(f->host, &fs)) {   /* pipes, sockets: nothing in the way */
+                if (a1 == 5 || a1 == 36) { int16_t u = 2; r = put(p, a2, &u, 2) ? 0 : err(L_EFAULT); }
+                else r = 0;
+                break;
+            }
+            if (wh == 1) { off_t c = lseek(f->host, 0, SEEK_CUR); s0 += c < 0 ? 0 : (int64_t)c; }
+            else if (wh == 2) s0 += (int64_t)fs.st_size;
+            if (len < 0) { s0 += len; len = -len; }
+            if (s0 < 0) { r = err(L_EINVAL); break; }
+            s = (uint64_t)s0; e = len ? s + (uint64_t)len : ~0ULL;
+            own = PID(p);
+            if (a1 == 5 || a1 == 36) {                             /* who is in the way, if anyone */
+                if (ty == 2) { r = err(L_EINVAL); break; }
+                pthread_mutex_lock(&lx_rl_mu);
+                k = rl_conflict(fs.st_dev, fs.st_ino, own, ty, s, e);
+                if (k >= 0) {
+                    int16_t t2 = (int16_t)lx_rl[k].type, w0 = 0; int64_t st2 = (int64_t)lx_rl[k].s;
+                    int64_t ln = lx_rl[k].e == ~0ULL ? 0 : (int64_t)(lx_rl[k].e - lx_rl[k].s);
+                    int32_t pd = a1 == 36 ? -1 : lx_rl[k].pid;
+                    memcpy(fl, &t2, 2); memcpy(fl + 2, &w0, 2); memcpy(fl + 8, &st2, 8);
+                    memcpy(fl + 16, &ln, 8); memcpy(fl + 24, &pd, 4);
+                } else { int16_t u = 2; memcpy(fl, &u, 2); }
+                pthread_mutex_unlock(&lx_rl_mu);
+                r = put(p, a2, fl, 32) ? 0 : err(L_EFAULT);
+                break;
+            }
+            hf = fcntl(f->host, F_GETFL);                          /* a lock needs the matching access */
+            if (hf >= 0 && ((ty == 0 && (hf & O_ACCMODE) == O_WRONLY) || (ty == 1 && (hf & O_ACCMODE) == O_RDONLY))) {
+                r = err(L_EBADF); break;
+            }
+            pthread_mutex_lock(&lx_rl_mu);
+            k = rl_set(fs.st_dev, fs.st_ino, own, ty, s, e);
+            pthread_mutex_unlock(&lx_rl_mu);
+            if (k == L_EAGAIN && (a1 == 7 || a1 == 38)) r = block_and_retry(p, 2000000);
+            else r = k ? err(k) : 0;
+            break;
+        }
         case 8: case 10: case 15: case 1024: case 1026: r = 0; break;   /* F_SETOWN, F_SETSIG, F_SETOWN_EX, F_SETLEASE,
                                                                      * F_NOTIFY: accepted, no SIGIO (nginx's worker channels) */
         case 9: case 11: r = 0; break;                             /* F_GETOWN, F_GETSIG: none */
         case 16: { uint8_t z[8] = { 0 }; r = put(p, a2, z, 8) ? 0 : err(L_EFAULT); break; }   /* F_GETOWN_EX */
         case 1025: r = 2; break;                                   /* F_GETLEASE: F_UNLCK */
-        case 1031: case 1032: r = 65536; break;                    /* F_SETPIPE_SZ, F_GETPIPE_SZ */
+        case 1031: {                                               /* F_SETPIPE_SZ: a power of two, kept */
+            unsigned sz = 4096;
+            if (a2 > 1048576) { r = err(L_EPERM); break; }
+            while (sz < a2) sz <<= 1;
+            f->pipesz = sz; r = sz;
+            break;
+        }
+        case 1032: r = f->pipesz ? f->pipesz : 65536; break;      /* F_GETPIPE_SZ */
         case 1033: case 1034:                                      /* F_ADD_SEALS, F_GET_SEALS: memfds only */
             if (strncmp(f->path, "memfd:", 6)) { r = err(L_EINVAL); break; }
             if (a1 == 1034) { r = (uint64_t)f->seals; break; }
@@ -6077,12 +6374,52 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
             struct aoi_thread *t = &p->th[p->cur];
             int64_t deadline = 0;
             if (!get(p, a0, w, 4)) { r = err(L_EFAULT); break; }
-            if (u32(w) != (uint32_t)a2) { r = err(L_EAGAIN); break; }
             if (op == 9 && !(uint32_t)a5) { r = err(L_EINVAL); break; }
-            if (!(a1 & 128) && !a3) {                              /* a shared futex (another process may wake it: */
-                r = block_and_retry(p, 1000000);                   /* futex_wake sees only this one's threads): */
-                break;                                             /* look at the word again in 1 ms */
+            if (!(a1 & 128)) {                                     /* a shared futex: lx_fw (another process */
+                uint64_t k[3];                                     /* may wake it) */
+                int i, tid = t->tid;
+                int64_t now = now_ns();
+                futex_key(p, addr, k);
+                pthread_mutex_lock(&lx_fw_mu);
+                get(p, a0, w, 4);                                  /* (the word, under the lock: as the kernel) */
+                for (i = 0; i < lx_nfw; i++) if (lx_fw[i].p == p && lx_fw[i].tid == tid) break;
+                if (i < lx_nfw && (lx_fw[i].k0 != k[0] || lx_fw[i].k1 != k[1] || lx_fw[i].k2 != k[2] || lx_fw[i].val != (uint32_t)a2)) {
+                    lx_fw[i] = lx_fw[--lx_nfw];                    /* left by an interrupted wait */
+                    i = lx_nfw;
+                }
+                if (i < lx_nfw) {                                  /* this wait, looking again */
+                    if (lx_fw[i].woken || u32(w) != lx_fw[i].val) { lx_fw[i] = lx_fw[--lx_nfw]; r = 0; }
+                    else if (lx_fw[i].deadline && now >= lx_fw[i].deadline) { lx_fw[i] = lx_fw[--lx_nfw]; r = err(L_ETIMEDOUT); }
+                    else r = ~0ULL;
+                } else if (u32(w) != (uint32_t)a2) r = err(L_EAGAIN);
+                else {
+                    r = ~0ULL;
+                    if (a3) {
+                        uint8_t ts[16];
+                        int64_t v;
+                        if (!get(p, a3, ts, 16)) r = err(L_EFAULT);
+                        else {
+                            v = (int64_t)u64(ts) * 1000000000 + (int64_t)u64(ts + 8);
+                            if (op == 0) deadline = now + v;
+                            else if (a1 & 256) {
+                                struct timespec rt;
+                                clock_gettime(CLOCK_REALTIME, &rt);
+                                deadline = now + v - ((int64_t)rt.tv_sec * 1000000000 + rt.tv_nsec);
+                            } else deadline = v;
+                            if (deadline <= 0) deadline = 1;
+                        }
+                    }
+                    if (r == ~0ULL && lx_nfw < LX_FW) {            /* (full: it looks at the word in 1 ms) */
+                        struct lx_fw *e = &lx_fw[lx_nfw++];
+                        e->k0 = k[0]; e->k1 = k[1]; e->k2 = k[2]; e->p = p; e->tid = tid; e->woken = 0;
+                        e->val = (uint32_t)a2; e->bits = op == 9 ? (uint32_t)a5 : ~0u; e->deadline = deadline;
+                    }
+                }
+                pthread_mutex_unlock(&lx_fw_mu);
+                if (r == ~0ULL) r = block_and_retry(p, 1000000);
+                break;
             }
+            if (u32(w) != (uint32_t)a2) { r = err(L_EAGAIN); break; }
             if (a3) {
                 uint8_t ts[16];
                 int64_t v;
@@ -6103,7 +6440,11 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
             c->stop = AOI_STOP_YIELD;
             r = 0;                                                 /* or ETIMEDOUT, set by the scheduler */
         } else if (op == 1 || op == 10) {                          /* WAKE / WAKE_BITSET */
-            r = (uint64_t)futex_wake(p, addr, (int)(a2 > 0x7fffffff ? 0x7fffffff : a2), op == 10 ? (uint32_t)a5 : ~0u);
+            int n = (int)(a2 > 0x7fffffff ? 0x7fffffff : a2), woken;
+            uint32_t bits = op == 10 ? (uint32_t)a5 : ~0u;
+            woken = futex_wake(p, addr, n, bits);
+            if (!(a1 & 128) && woken < n) woken += futex_wake_shared(p, addr, n - woken, bits);
+            r = (uint64_t)woken;
         } else if (op == 3 || op == 4) {                           /* REQUEUE / CMP_REQUEUE */
             int i, woken, moved = 0;
             uint64_t addr2 = a4 & 0x00ffffffffffffffULL;
@@ -6160,10 +6501,14 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         break;
     }
     case NR_rt_sigaction:
-        if (a0 < 1 || a0 > 64) { r = err(L_EINVAL); break; }
+    {
+        uint64_t na[4];                                            /* the new action read first: act and */
+        if (a0 < 1 || a0 > 64 || a3 != 8) { r = err(L_EINVAL); break; }   /* oldact may be one buffer */
+        if (a1 && (a0 == 9 || a0 == 19)) { r = err(L_EINVAL); break; }    /* (LTP rt_sigaction*) */
+        if (a1 && !get(p, a1, na, 32)) { r = err(L_EFAULT); break; }
         if (a2 && !put(p, a2, p->sigact[a0], 32)) { r = err(L_EFAULT); break; }
-        if (a1 && (a0 == 9 || a0 == 19)) { r = err(L_EINVAL); break; }
-        if (a1 && !get(p, a1, p->sigact[a0], 32)) { r = err(L_EFAULT); break; }
+        if (a1) memcpy(p->sigact[a0], na, 32);
+    }
         if (a1 && p->trace)
             fprintf(p->trace, "[sig] sigaction(%d): handler %#llx flags %#llx restorer %#llx\n", (int)a0,
                     (unsigned long long)p->sigact[a0][0], (unsigned long long)p->sigact[a0][1], (unsigned long long)p->sigact[a0][2]);
@@ -6431,9 +6776,17 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         break;
     }
     case NR_sched_yield: c->stop = AOI_STOP_YIELD; r = 0; break;
-    case NR_flock:                                                  /* one process: locks always succeed */
-        r = fd_get(p, a0) ? 0 : err(L_EBADF);
+    case NR_flock: {                                                /* the host's flock, never blocking: a lock */
+        int op = (int)a1 & ~4;                                     /* of the open file description, as Linux; */
+        if (!(f = fd_get(p, a0))) { r = err(L_EBADF); break; }     /* fork dups host fds, so a child shares it */
+        if (op != 1 && op != 2 && op != 8) { r = err(L_EINVAL); break; }
+        if (f->kind != AOI_FD_FILE) { r = 0; break; }
+        if (!flock(f->host, (op == 1 ? LOCK_SH : op == 2 ? LOCK_EX : LOCK_UN) | LOCK_NB)) { r = 0; break; }
+        if (errno == EWOULDBLOCK && !(a1 & 4)) r = block_and_retry(p, 2000000);
+        else if (errno == EWOULDBLOCK) r = err(L_EAGAIN);
+        else r = 0;                                                /* (a file system without flock: granted) */
         break;
+    }
     case NR_setpriority: r = 0; break;                              /* accepted; one scheduler for all */
     case NR_getpriority: r = 20; break;                             /* nice 0, in the kernel's 20-nice form */
     case NR_sched_getscheduler: r = (rc = sched_pid(p, a0)) ? err(rc) : 0; break;   /* SCHED_OTHER */
@@ -6547,6 +6900,44 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         r = total;
         break;
     }
+    case 76: {                                                     /* splice(in, off_in*, out, off_out*, len, flags) */
+        struct aoi_proc_fd *in = fd_get(p, a0), *out = fd_get(p, a2);   /* by copying; one end a pipe */
+        uint8_t buf[65536];
+        struct stat si, so;
+        int64_t oin = 0, oout = 0;
+        int pin, pout, hin, hout, tries = 0;
+        ssize_t n, w = 0;
+        size_t want;
+        if (!in || !out || fstat(in->host, &si) || fstat(out->host, &so)) { r = err(L_EBADF); break; }
+        hin = fcntl(in->host, F_GETFL); hout = fcntl(out->host, F_GETFL);
+        if ((hin & O_ACCMODE) == O_WRONLY || (hout & O_ACCMODE) == O_RDONLY) { r = err(L_EBADF); break; }
+        pin = S_ISFIFO(si.st_mode); pout = S_ISFIFO(so.st_mode);
+        if ((!pin && !pout) || (hout & O_APPEND)) { r = err(L_EINVAL); break; }
+        if ((a1 && pin) || (a3 && pout)) { r = err(L_ESPIPE); break; }
+        if ((a1 && !get(p, a1, &oin, 8)) || (a3 && !get(p, a3, &oout, 8))) { r = err(L_EFAULT); break; }
+        if (oin < 0 || oout < 0) { r = err(L_EINVAL); break; }
+        if (!a4) { r = 0; break; }
+        want = pout ? 16384 : sizeof buf;                          /* (into a pipe: what fits without blocking) */
+        if (a4 < want) want = (size_t)a4;
+        n = a1 ? pread(in->host, buf, want, (off_t)oin) : read(in->host, buf, want);
+        if (n < 0) {
+            if (errno == EAGAIN) r = (in->nonblock || (a5 & 2)) ? err(L_EAGAIN) : block_and_retry(p, 1000000);
+            else r = herr();
+            break;
+        }
+        while (w < n) {
+            ssize_t k = a3 ? pwrite(out->host, buf + w, (size_t)(n - w), (off_t)(oout + w)) : write(out->host, buf + w, (size_t)(n - w));
+            if (k < 0) { if (errno == EAGAIN && ++tries < 2000) { usleep(1000); continue; } break; }
+            w += k;
+        }
+        if (n && !w) { r = herr(); break; }
+        if (w < n && !a1 && !pin) lseek(in->host, (off_t)(w - n), SEEK_CUR);
+        if (a1) { oin += w; put(p, a1, &oin, 8); }
+        if (a3) { oout += w; put(p, a3, &oout, 8); }
+        if (w && pout) aoi_wake_seq++;                            /* its reader may go on */
+        r = (uint64_t)w;
+        break;
+    }
     case 50:                                                       /* fchdir */
         if (!(f = fd_get(p, a0))) { r = err(L_EBADF); break; }
         if (fstat(f->host, &st) || !S_ISDIR(st.st_mode)) { r = err(L_ENOTDIR); break; }
@@ -6556,7 +6947,12 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
     case 95: case 260: {                                           /* waitid, wait4: our child processes */
         int64_t pid = nr == 260 ? (int64_t)(int32_t)a0 : (a0 == 1 ? (int64_t)(int32_t)a1 : -1);   /* P_PID, else any */
         uint64_t opts = nr == 260 ? a2 : a3;
-        int i = child_find(p, pid <= 0 ? -1 : pid, 1);
+        int i;
+        if (nr == 260 ? (opts & ~0xe000000bULL) != 0 : (a0 > 3 || (opts & ~0xe100000fULL) || !(opts & 0xe))) {
+            r = err(L_EINVAL); break;                              /* unknown options; waitid needs WEXITED, */
+        }                                                          /* WSTOPPED or WCONTINUED (LTP waitpid04) */
+        if (nr == 260 && pid == INT32_MIN) { r = err(L_ESRCH); break; }
+        i = child_find(p, pid <= 0 ? -1 : pid, 1);
         if (i == -2) { r = err(L_ECHILD); break; }
         if (i < 0 && (opts & 0xa)) {                               /* WUNTRACED/WSTOPPED, WCONTINUED: a stop or */
             int k;                                                 /* continue not yet reported */
@@ -6715,8 +7111,15 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         if (a3) { uint8_t z[32] = { 0 }; if (!put(p, a3, z, sizeof z)) { r = err(L_EFAULT); break; } }
         r = 0;
         break;
+    case 223: {                                                    /* fadvise64: a hint, checked (LTP) */
+        struct stat fs;
+        if (!(f = fd_get(p, a0))) r = err(L_EBADF);
+        else if ((int64_t)a2 < 0 || a3 > 5) r = err(L_EINVAL);
+        else if (f->kind == AOI_FD_PIPE || f->kind == AOI_FD_SOCKET || (!fstat(f->host, &fs) && (S_ISFIFO(fs.st_mode) || S_ISSOCK(fs.st_mode)))) r = err(L_ESPIPE);
+        else r = 0;
+        break;
+    }
     case 164:                                                      /* setrlimit: the limits stay the host's */
-    case 223:                                                      /* fadvise64: a hint */
     case 81: case 84: case 267:                                    /* sync, sync_file_range, syncfs */
         r = 0;
         break;
