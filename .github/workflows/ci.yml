@@ -12,9 +12,8 @@ on:
         type: boolean
         default: false
       runner:
-        description: Apple toolchain for this run
-        type: choice
-        options: [xcode-27, macos-26, macos-15, macos-15-intel]
+        description: Hosted macOS runner label (for example xcode-27 or macos-26-intel)
+        type: string
         default: xcode-27
 
 concurrency:
