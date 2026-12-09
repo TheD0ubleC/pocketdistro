@@ -56,6 +56,8 @@ jobs:
       - name: Select Xcode 26 on macOS 15
         if: startsWith(inputs.runner, 'macos-15')
         run: sudo xcode-select --switch /Applications/Xcode_26.3.app
+      - name: Check the Metal compiler used by SwiftTerm
+        run: xcrun --sdk iphoneos metal --version || xcodebuild -downloadComponent MetalToolchain
       - name: Build and verify unsigned IPA
         run: |
           set -euo pipefail
