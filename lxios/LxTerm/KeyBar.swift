@@ -153,7 +153,7 @@ final class KeyBar: UIInputView {
 }
 
 enum CursorKey: CaseIterable {
-    case up, down, left, right, home, end
+    case home, end, up, down, left, right
 
     var title: String {
         switch self {

@@ -7,6 +7,7 @@ final class TerminalUITests: XCTestCase {
     private func launch(language: String, locale: String) {
         continueAfterFailure = false
         app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", locale, "-cursorBlink", "NO"]
+        if language == "en" { app.launchArguments += ["-keyBarHomeEnd", "NO"] }
         app.launch()
     }
 
@@ -27,6 +28,8 @@ final class TerminalUITests: XCTestCase {
         let match = app.buttons[text].firstMatch
         XCTAssertTrue(match.waitForExistence(timeout: 5))
         match.tap()
+        // The search field takes over the navigation bar while editing.
+        if !app.buttons["Done"].exists { app.buttons["Close"].tap() }
         app.buttons["Done"].tap()
         showKeyboard(paste: "Paste", toggle: "Show or hide the keyboard")
     }
@@ -65,7 +68,10 @@ final class TerminalUITests: XCTestCase {
             settingsButton.tap()
             let toggle = app.switches[pin]
             XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-            if toggle.value as? String != "1" { toggle.tap() }
+            if toggle.value as? String != "1" {
+                toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+            }
+            XCTAssertEqual(toggle.value as? String, "1")
             app.buttons[done].tap()
             showKeyboard(paste: paste, toggle: keyboard)
             XCTAssertTrue(app.buttons["Home"].exists)
