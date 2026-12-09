@@ -103,6 +103,8 @@ struct SettingsView: View {
     @AppStorage("keepAwake") private var keepAwake = true
     @AppStorage("keepRunning") private var keepRunning = true
     @AppStorage("acceleration") private var acceleration = true
+    @AppStorage("keyBarHomeEnd") private var keyBarHomeEnd = false
+    @AppStorage("keyBarSymbols") private var keyBarSymbols = true
     @State private var size = Settings.fontSize
     @State private var resetting: Distro?
     @ObservedObject private var distros = DistroManager.shared
@@ -124,6 +126,12 @@ struct SettingsView: View {
                     }
                     Toggle("Blinking cursor", isOn: $cursorBlink)
                     Text("Pinch the terminal to change the size too.").font(.footnote).foregroundStyle(.secondary)
+                }
+                Section {
+                    Toggle("Show Home and End", isOn: $keyBarHomeEnd)
+                    Toggle("Show symbol keys", isOn: $keyBarSymbols)
+                } header: { Text("Keyboard toolbar") } footer: {
+                    Text("Hold an arrow to repeat it. Tap the clipboard to paste, or hold it to select and copy terminal output.")
                 }
                 Section("Colours") {
                     Picker("Theme", selection: $theme) {
@@ -193,6 +201,8 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .onChange(of: keyBarHomeEnd) { _, _ in NotificationCenter.default.post(name: .lxKeyBarLayoutChanged, object: nil) }
+            .onChange(of: keyBarSymbols) { _, _ in NotificationCenter.default.post(name: .lxKeyBarLayoutChanged, object: nil) }
             .onChange(of: size) { _, v in
                 Settings.fontSize = v
                 NotificationCenter.default.post(name: .lxFontChanged, object: nil)
