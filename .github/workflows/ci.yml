@@ -140,6 +140,9 @@ jobs:
         with: { name: simulator, path: shots }
 
   device:
+    permissions:
+      contents: read
+      actions: read
     if: inputs.device_ipa
     needs: simulator
     uses: ./.github/workflows/device-ipa.yml
