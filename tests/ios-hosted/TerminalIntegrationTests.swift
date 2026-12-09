@@ -60,34 +60,36 @@ final class TerminalIntegrationTests: XCTestCase {
         defaults.removeObject(forKey: "keyBarHomeEnd")
         defaults.removeObject(forKey: "keyBarSymbols")
         let session = Session()
-        let bar = KeyBar(session: session)
-        let scroll = try XCTUnwrap(bar.subviews.compactMap { $0 as? UIScrollView }.first)
-        let stack = try XCTUnwrap(scroll.subviews.compactMap { $0 as? UIStackView }.first)
-        func keys() -> [String] { stack.arrangedSubviews.filter { !$0.isHidden }.compactMap(\.accessibilityLabel) }
-        XCTAssertFalse(keys().contains("Home"))
-        XCTAssertTrue(keys().contains("/"))
+        let terminal = session.view
+        func bar() throws -> KeyBar { try XCTUnwrap(terminal.inputAccessoryView as? KeyBar) }
+        func rows() throws -> [[String]] {
+            try bar().subviews.compactMap { $0 as? UIScrollView }.map { row in
+                let stack = try XCTUnwrap(row.subviews.compactMap { $0 as? UIStackView }.first)
+                return stack.arrangedSubviews.filter { !$0.isHidden }.compactMap(\.accessibilityLabel)
+            }
+        }
+        let initialRows = try rows()
+        XCTAssertEqual(initialRows.count, 1)
+        XCTAssertFalse(initialRows[0].contains("Home"))
+        XCTAssertTrue(initialRows[0].contains("/"))
+        let singleHeight = try bar().systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).height
         defaults.set(true, forKey: "keyBarHomeEnd")
         defaults.set(false, forKey: "keyBarSymbols")
         NotificationCenter.default.post(name: .lxKeyBarLayoutChanged, object: nil)
-        XCTAssertEqual(Array(keys().prefix(5)), ["Esc", "Control", "Tab", "Home", "End"])
-        XCTAssertFalse(keys().contains("/"))
-        let singleRowKeys = keys()
-        let extraScroll = try XCTUnwrap(bar.subviews.compactMap { $0 as? UIScrollView }.first { $0 !== scroll })
-        let extraStack = try XCTUnwrap(extraScroll.subviews.compactMap { $0 as? UIStackView }.first)
-        let singleHeight = bar.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).height
-        XCTAssertTrue(extraScroll.isHidden)
+        let singleRow = try XCTUnwrap(rows().first)
+        XCTAssertEqual(Array(singleRow.prefix(5)), ["Esc", "Control", "Tab", "Home", "End"])
+        XCTAssertFalse(singleRow.contains("/"))
         defaults.set(true, forKey: "keyBarStacked")
         NotificationCenter.default.post(name: .lxKeyBarLayoutChanged, object: nil)
-        XCTAssertFalse(extraScroll.isHidden)
-        XCTAssertEqual(bar.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).height, 2 * singleHeight)
-        XCTAssertFalse(keys().contains("^C"))
-        XCTAssertEqual(extraStack.arrangedSubviews.filter { !$0.isHidden }.compactMap(\.accessibilityLabel),
-                       ["^C", "^D", String(localized: "Function keys")])
+        let stackedRows = try rows()
+        XCTAssertEqual(stackedRows.count, 2)
+        XCTAssertEqual(try bar().systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).height, 2 * singleHeight)
+        XCTAssertEqual(stackedRows.flatMap { $0 }, singleRow)
+        XCTAssertEqual(stackedRows.last, ["^C", "^D", String(localized: "Function keys")])
         defaults.set(false, forKey: "keyBarStacked")
         NotificationCenter.default.post(name: .lxKeyBarLayoutChanged, object: nil)
-        XCTAssertTrue(extraScroll.isHidden)
-        XCTAssertEqual(bar.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).height, singleHeight)
-        XCTAssertEqual(keys(), singleRowKeys)
+        XCTAssertEqual(try rows(), [singleRow])
+        XCTAssertEqual(try bar().systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).height, singleHeight)
         for (key, suffix) in [(CursorKey.up,"A"), (.down,"B"), (.left,"D"), (.right,"C"), (.home,"H"), (.end,"F")] {
             XCTAssertEqual(key.bytes(application: false), Array(("\u{1b}[" + suffix).utf8))
             XCTAssertEqual(key.bytes(application: true), Array(("\u{1b}O" + suffix).utf8))

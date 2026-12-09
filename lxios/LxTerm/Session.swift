@@ -60,10 +60,21 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
         tap.cancelsTouchesInView = false
         tv.addGestureRecognizer(tap)
-        let bar = KeyBar(session: self)
-        tv.inputAccessoryView = bar
-        keyBar = bar
+        installKeyBar(on: tv)
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshKeyBar), name: .lxKeyBarLayoutChanged, object: nil)
         return tv
+    }
+
+    private func installKeyBar(on terminal: TerminalView) {
+        // The keyboard host takes its accessory height when the view is installed.
+        let bar = KeyBar(session: self)
+        keyBar = bar
+        terminal.inputAccessoryView = bar
+    }
+
+    @objc private func refreshKeyBar() {
+        installKeyBar(on: view)
+        if view.isFirstResponder { view.reloadInputViews() }
     }
 
     /// A tap on the terminal brings the keyboard back after it was hidden.

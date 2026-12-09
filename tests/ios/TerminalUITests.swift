@@ -57,6 +57,7 @@ final class TerminalUITests: XCTestCase {
     }
 
     func testChineseToolbarSettings() {
+        executionTimeAllowance = 300   // Launch the app and configure the real keyboard in both languages.
         for (language, locale, settings, pin, stackedLabel, done, paste, hide, keyboard) in [
             ("zh-Hans", "zh_CN", "设置", "显示 Home 和 End 键", "双层工具栏", "完成", "粘贴", "收起键盘", "显示或收起键盘"),
             ("zh-Hant", "zh_TW", "設定", "顯示 Home 與 End 鍵", "雙層工具列", "完成", "貼上", "收起鍵盤", "顯示或收起鍵盤")
@@ -86,7 +87,7 @@ final class TerminalUITests: XCTestCase {
             XCTAssertTrue(app.buttons["End"].exists)
             let top = app.buttons[paste].frame.midY
             XCTAssertTrue(app.buttons["Esc"].isHittable)
-            XCTAssertTrue(app.buttons[hide].isHittable)
+            XCTAssertTrue(app.buttons[hide].isHittable, app.debugDescription)
             if enableStacking {
                 XCTAssertTrue(app.buttons["|"].isHittable)
                 XCTAssertGreaterThan(app.buttons[hide].frame.midY - top, 30)

@@ -8,23 +8,19 @@ final class KeyBar: UIInputView {
     private weak var session: Session?
     private let ctrlButton = UIButton(type: .system)
 
-    private let primaryRow = KeyRow()
-    private let secondaryRow = KeyRow()
-    private let paste = UIButton(type: .system)
-    private let hide = UIButton(type: .system)
-    private lazy var pasteBeforeHide = paste.trailingAnchor.constraint(equalTo: hide.leadingAnchor, constant: -6)
-    private lazy var pasteAtEdge = paste.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6)
-    private lazy var secondaryTop = secondaryRow.topAnchor.constraint(equalTo: primaryRow.topAnchor)
-    private var toolbarHeight = KeyRow.rowHeight
-    private var secondRowKeys = [UIView]()
-    private var navigationKeys = [UIView]()
-    private var symbolKeys = [UIView]()
+    private let toolbarHeight: CGFloat
 
     init(session: Session) {
         self.session = session
-        super.init(frame: CGRect(x: 0, y: 0, width: 390, height: KeyRow.rowHeight), inputViewStyle: .keyboard)
+        let defaults = UserDefaults.standard
+        let stacked = defaults.bool(forKey: "keyBarStacked")
+        toolbarHeight = stacked ? 2 * KeyRow.rowHeight : KeyRow.rowHeight
+        super.init(frame: CGRect(x: 0, y: 0, width: 390, height: toolbarHeight), inputViewStyle: .keyboard)
         allowsSelfSizing = true
         autoresizingMask = [.flexibleWidth]
+        let primaryRow = KeyRow()
+        let shortcutRow = stacked ? KeyRow() : primaryRow
+        var row = primaryRow
         func key(_ title: String, icon: String = "", repeatable: Bool = false,
                  action: @escaping () -> Void) -> UIButton {
             let button = title == "Ctrl" ? ctrlButton : UIButton(type: .system)
@@ -43,7 +39,7 @@ final class KeyBar: UIInputView {
                 let hold = ArrowHold(action: action)
                 button.addGestureRecognizer(hold)
             }
-            primaryRow.keys.addArrangedSubview(button)
+            row.keys.addArrangedSubview(button)
             return button
         }
 
@@ -54,11 +50,12 @@ final class KeyBar: UIInputView {
             let button = key(direction.title, icon: direction.icon, repeatable: direction.isArrow) { [weak session] in
                 session?.sendCursorKey(direction)
             }
-            if !direction.isArrow { navigationKeys.append(button) }
+            button.isHidden = !direction.isArrow && !defaults.bool(forKey: "keyBarHomeEnd")
         }
-        let firstShortcut = primaryRow.keys.arrangedSubviews.count
+        row = shortcutRow
         for symbol in ["|", "~", "/", "-", "_"] {
-            symbolKeys.append(key(symbol) { [weak session] in session?.sendKeys(Array(symbol.utf8)) })
+            let button = key(symbol) { [weak session] in session?.sendKeys(Array(symbol.utf8)) }
+            button.isHidden = defaults.object(forKey: "keyBarSymbols") as? Bool == false
         }
         _ = key("^C") { [weak session] in session?.sendKeys([0x03]) }
         _ = key("^D") { [weak session] in session?.sendKeys([0x04]) }
@@ -78,9 +75,9 @@ final class KeyBar: UIInputView {
              UIAction(title: String(localized: "Page Up")) { [weak self] _ in self?.session?.sendKeys(Array("\u{1b}[5~".utf8)) },
              UIAction(title: String(localized: "Page Down")) { [weak self] _ in self?.session?.sendKeys(Array("\u{1b}[6~".utf8)) }])
         fn.preferredMenuElementOrder = .fixed
-        primaryRow.keys.addArrangedSubview(fn)
-        secondRowKeys = Array(primaryRow.keys.arrangedSubviews.dropFirst(firstShortcut))
+        shortcutRow.keys.addArrangedSubview(fn)
 
+        let hide = UIButton(type: .system)
         var hc = UIButton.Configuration.filled()
         hc.cornerStyle = .medium
         hc.image = UIImage(systemName: "keyboard.chevron.compact.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
@@ -90,6 +87,7 @@ final class KeyBar: UIInputView {
         hide.addAction(UIAction { [weak self] _ in _ = self?.session?.view.resignFirstResponder() }, for: .touchUpInside)
         hide.translatesAutoresizingMaskIntoConstraints = false
 
+        let paste = UIButton(type: .system)
         var pc = UIButton.Configuration.gray()
         pc.cornerStyle = .medium
         pc.image = UIImage(systemName: "doc.on.clipboard")
@@ -107,23 +105,26 @@ final class KeyBar: UIInputView {
         paste.translatesAutoresizingMaskIntoConstraints = false
         addSubview(paste)
         addSubview(primaryRow)
-        addSubview(secondaryRow)
-        secondaryRow.isHidden = true
         addSubview(hide)
+        if stacked {
+            addSubview(shortcutRow)
+            NSLayoutConstraint.activate([
+                shortcutRow.leadingAnchor.constraint(equalTo: leadingAnchor),
+                shortcutRow.trailingAnchor.constraint(equalTo: hide.leadingAnchor, constant: -6),
+                shortcutRow.topAnchor.constraint(equalTo: primaryRow.bottomAnchor),
+            ])
+        }
         NSLayoutConstraint.activate([
             hide.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
-            hide.centerYAnchor.constraint(equalTo: secondaryRow.centerYAnchor),
+            hide.centerYAnchor.constraint(equalTo: shortcutRow.centerYAnchor),
             paste.centerYAnchor.constraint(equalTo: primaryRow.centerYAnchor),
-            pasteBeforeHide,
+            paste.trailingAnchor.constraint(equalTo: stacked ? trailingAnchor : hide.leadingAnchor, constant: -6),
             primaryRow.leadingAnchor.constraint(equalTo: leadingAnchor),
             primaryRow.trailingAnchor.constraint(equalTo: paste.leadingAnchor, constant: -6),
             primaryRow.topAnchor.constraint(equalTo: topAnchor),
-            secondaryRow.leadingAnchor.constraint(equalTo: leadingAnchor),
-            secondaryRow.trailingAnchor.constraint(equalTo: hide.leadingAnchor, constant: -6),
-            secondaryTop,
+            heightAnchor.constraint(equalToConstant: toolbarHeight),
         ])
-        refreshLayout()
-        NotificationCenter.default.addObserver(self, selector: #selector(refreshLayout), name: .lxKeyBarLayoutChanged, object: nil)
+        updateCtrl()
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -141,33 +142,6 @@ final class KeyBar: UIInputView {
     /// What xterm sends for F1-F12.
     static let functionKeys = ["\u{1b}OP", "\u{1b}OQ", "\u{1b}OR", "\u{1b}OS", "\u{1b}[15~", "\u{1b}[17~",
                                "\u{1b}[18~", "\u{1b}[19~", "\u{1b}[20~", "\u{1b}[21~", "\u{1b}[23~", "\u{1b}[24~"]
-
-    @objc private func refreshLayout() {
-        let defaults = UserDefaults.standard
-        navigationKeys.forEach { $0.isHidden = !defaults.bool(forKey: "keyBarHomeEnd") }
-        symbolKeys.forEach { $0.isHidden = defaults.object(forKey: "keyBarSymbols") as? Bool == false }
-
-        let stacked = defaults.bool(forKey: "keyBarStacked")
-        let wasStacked = !secondaryRow.isHidden
-        guard stacked != wasStacked else { return }
-        let destination = stacked ? secondaryRow.keys : primaryRow.keys
-        for key in secondRowKeys {
-            key.removeFromSuperview()
-            destination.addArrangedSubview(key)
-        }
-        secondaryRow.isHidden = !stacked
-        (stacked ? pasteBeforeHide : pasteAtEdge).isActive = false
-        (stacked ? pasteAtEdge : pasteBeforeHide).isActive = true
-        secondaryTop.constant = stacked ? KeyRow.rowHeight : 0
-        toolbarHeight = KeyRow.rowHeight + secondaryTop.constant
-        frame.size.height = toolbarHeight
-        primaryRow.contentOffset = .zero
-        secondaryRow.contentOffset = .zero
-        invalidateIntrinsicContentSize()
-        if window != nil, let terminal = session?.view, terminal.isFirstResponder {
-            terminal.reloadInputViews()
-        }
-    }
 
     private func toggleCtrl() {
         guard let s = session else { return }
