@@ -4753,6 +4753,28 @@
           }
         }
       }
+    },
+    "Stack toolbar in two rows": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "双层工具栏"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "雙層工具列"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Araç çubuğunu iki satırda göster"
+          }
+        }
+      }
     }
   }
 }

@@ -49,11 +49,14 @@ final class TerminalIntegrationTests: XCTestCase {
     func testKeyBarPreferencesAndCursorModes() throws {
         let defaults = UserDefaults.standard
         let home = defaults.object(forKey: "keyBarHomeEnd"), symbols = defaults.object(forKey: "keyBarSymbols")
+        let stacked = defaults.object(forKey: "keyBarStacked")
         defer {
+            defaults.set(stacked, forKey: "keyBarStacked")
             defaults.set(home, forKey: "keyBarHomeEnd")
             defaults.set(symbols, forKey: "keyBarSymbols")
             NotificationCenter.default.post(name: .lxKeyBarLayoutChanged, object: nil)
         }
+        defaults.removeObject(forKey: "keyBarStacked")
         defaults.removeObject(forKey: "keyBarHomeEnd")
         defaults.removeObject(forKey: "keyBarSymbols")
         let session = Session()
@@ -68,6 +71,20 @@ final class TerminalIntegrationTests: XCTestCase {
         NotificationCenter.default.post(name: .lxKeyBarLayoutChanged, object: nil)
         XCTAssertEqual(Array(keys().prefix(5)), ["Esc", "Control", "Tab", "Home", "End"])
         XCTAssertFalse(keys().contains("/"))
+        let singleRowKeys = keys()
+        let extraScroll = try XCTUnwrap(bar.subviews.compactMap { $0 as? UIScrollView }.first { $0 !== scroll })
+        let extraStack = try XCTUnwrap(extraScroll.subviews.compactMap { $0 as? UIStackView }.first)
+        XCTAssertTrue(extraScroll.isHidden)
+        defaults.set(true, forKey: "keyBarStacked")
+        NotificationCenter.default.post(name: .lxKeyBarLayoutChanged, object: nil)
+        XCTAssertFalse(extraScroll.isHidden)
+        XCTAssertFalse(keys().contains("^C"))
+        XCTAssertEqual(extraStack.arrangedSubviews.filter { !$0.isHidden }.compactMap(\.accessibilityLabel),
+                       ["^C", "^D", String(localized: "Function keys")])
+        defaults.set(false, forKey: "keyBarStacked")
+        NotificationCenter.default.post(name: .lxKeyBarLayoutChanged, object: nil)
+        XCTAssertTrue(extraScroll.isHidden)
+        XCTAssertEqual(keys(), singleRowKeys)
         for (key, suffix) in [(CursorKey.up,"A"), (.down,"B"), (.left,"D"), (.right,"C"), (.home,"H"), (.end,"F")] {
             XCTAssertEqual(key.bytes(application: false), Array(("\u{1b}[" + suffix).utf8))
             XCTAssertEqual(key.bytes(application: true), Array(("\u{1b}O" + suffix).utf8))

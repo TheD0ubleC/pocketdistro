@@ -57,9 +57,9 @@ final class TerminalUITests: XCTestCase {
     }
 
     func testChineseToolbarSettings() {
-        for (language, locale, settings, pin, done, paste, keyboard) in [
-            ("zh-Hans", "zh_CN", "设置", "显示 Home 和 End 键", "完成", "粘贴", "显示或收起键盘"),
-            ("zh-Hant", "zh_TW", "設定", "顯示 Home 與 End 鍵", "完成", "貼上", "顯示或收起鍵盤")
+        for (language, locale, settings, pin, stackedLabel, done, paste, hide, keyboard) in [
+            ("zh-Hans", "zh_CN", "设置", "显示 Home 和 End 键", "双层工具栏", "完成", "粘贴", "收起键盘", "显示或收起键盘"),
+            ("zh-Hant", "zh_TW", "設定", "顯示 Home 與 End 鍵", "雙層工具列", "完成", "貼上", "收起鍵盤", "顯示或收起鍵盤")
         ] {
             launch(language: language, locale: locale)
             let settingsButton = app.buttons["gearshape"]
@@ -72,10 +72,26 @@ final class TerminalUITests: XCTestCase {
                 toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
             }
             XCTAssertEqual(toggle.value as? String, "1")
+            let stacked = app.switches[stackedLabel]
+            let enableStacking = language == "zh-Hans"
+            // The second launch should retain the two-row preference from the first.
+            if !enableStacking { XCTAssertEqual(stacked.value as? String, "1") }
+            if stacked.value as? String != (enableStacking ? "1" : "0") {
+                stacked.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+            }
+            XCTAssertEqual(stacked.value as? String, enableStacking ? "1" : "0")
             app.buttons[done].tap()
             showKeyboard(paste: paste, toggle: keyboard)
             XCTAssertTrue(app.buttons["Home"].exists)
             XCTAssertTrue(app.buttons["End"].exists)
+            let top = app.buttons[paste].frame.midY
+            if enableStacking {
+                XCTAssertGreaterThan(app.buttons[hide].frame.midY - top, 30)
+                XCTAssertEqual(app.buttons["Esc"].frame.midY, top, accuracy: 2)
+                XCTAssertEqual(app.buttons["|"].frame.midY, app.buttons[hide].frame.midY, accuracy: 2)
+            } else {
+                XCTAssertEqual(app.buttons[hide].frame.midY, top, accuracy: 2)
+            }
             app.terminate()
         }
     }

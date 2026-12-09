@@ -104,6 +104,7 @@ struct SettingsView: View {
     @AppStorage("keepAwake") private var keepAwake = true
     @AppStorage("keepRunning") private var keepRunning = true
     @AppStorage("acceleration") private var acceleration = true
+    @AppStorage("keyBarStacked") private var keyBarStacked = false
     @AppStorage("keyBarHomeEnd") private var keyBarHomeEnd = false
     @AppStorage("keyBarSymbols") private var keyBarSymbols = true
     @State private var size = Settings.fontSize
@@ -129,6 +130,7 @@ struct SettingsView: View {
                     Text("Pinch the terminal to change the size too.").font(.footnote).foregroundStyle(.secondary)
                 }
                 Section {
+                    Toggle("Stack toolbar in two rows", isOn: $keyBarStacked)
                     Toggle("Show Home and End", isOn: $keyBarHomeEnd)
                     Toggle("Show symbol keys", isOn: $keyBarSymbols)
                 } header: { Text("Keyboard toolbar") } footer: {
@@ -202,6 +204,7 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .onChange(of: keyBarStacked) { _, _ in NotificationCenter.default.post(name: .lxKeyBarLayoutChanged, object: nil) }
             .onChange(of: keyBarHomeEnd) { _, _ in NotificationCenter.default.post(name: .lxKeyBarLayoutChanged, object: nil) }
             .onChange(of: keyBarSymbols) { _, _ in NotificationCenter.default.post(name: .lxKeyBarLayoutChanged, object: nil) }
             .onChange(of: size) { _, v in
