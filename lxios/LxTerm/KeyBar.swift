@@ -14,7 +14,8 @@ final class KeyBar: UIInputView {
     private let hide = UIButton(type: .system)
     private lazy var pasteBeforeHide = paste.trailingAnchor.constraint(equalTo: hide.leadingAnchor, constant: -6)
     private lazy var pasteAtEdge = paste.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6)
-    private lazy var barHeight = heightAnchor.constraint(equalToConstant: KeyRow.rowHeight)
+    private lazy var secondaryTop = secondaryRow.topAnchor.constraint(equalTo: primaryRow.topAnchor)
+    private var toolbarHeight = KeyRow.rowHeight
     private var secondRowKeys = [UIView]()
     private var navigationKeys = [UIView]()
     private var symbolKeys = [UIView]()
@@ -23,6 +24,7 @@ final class KeyBar: UIInputView {
         self.session = session
         super.init(frame: CGRect(x: 0, y: 0, width: 390, height: KeyRow.rowHeight), inputViewStyle: .keyboard)
         allowsSelfSizing = true
+        autoresizingMask = [.flexibleWidth]
         func key(_ title: String, icon: String = "", repeatable: Bool = false,
                  action: @escaping () -> Void) -> UIButton {
             let button = title == "Ctrl" ? ctrlButton : UIButton(type: .system)
@@ -118,14 +120,23 @@ final class KeyBar: UIInputView {
             primaryRow.topAnchor.constraint(equalTo: topAnchor),
             secondaryRow.leadingAnchor.constraint(equalTo: leadingAnchor),
             secondaryRow.trailingAnchor.constraint(equalTo: hide.leadingAnchor, constant: -6),
-            secondaryRow.bottomAnchor.constraint(equalTo: bottomAnchor),
-            barHeight,
+            secondaryTop,
         ])
         refreshLayout()
         NotificationCenter.default.addObserver(self, selector: #selector(refreshLayout), name: .lxKeyBarLayoutChanged, object: nil)
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    override var intrinsicContentSize: CGSize {
+        CGSize(width: UIView.noIntrinsicMetric, height: toolbarHeight)
+    }
+
+    override func systemLayoutSizeFitting(_ targetSize: CGSize) -> CGSize {
+        var size = super.systemLayoutSizeFitting(targetSize)
+        size.height = toolbarHeight
+        return size
+    }
 
     /// What xterm sends for F1-F12.
     static let functionKeys = ["\u{1b}OP", "\u{1b}OQ", "\u{1b}OR", "\u{1b}OS", "\u{1b}[15~", "\u{1b}[17~",
@@ -147,7 +158,9 @@ final class KeyBar: UIInputView {
         secondaryRow.isHidden = !stacked
         (stacked ? pasteBeforeHide : pasteAtEdge).isActive = false
         (stacked ? pasteAtEdge : pasteBeforeHide).isActive = true
-        barHeight.constant = stacked ? 2 * KeyRow.rowHeight : KeyRow.rowHeight
+        secondaryTop.constant = stacked ? KeyRow.rowHeight : 0
+        toolbarHeight = KeyRow.rowHeight + secondaryTop.constant
+        frame.size.height = toolbarHeight
         primaryRow.contentOffset = .zero
         secondaryRow.contentOffset = .zero
         invalidateIntrinsicContentSize()

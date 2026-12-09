@@ -7,7 +7,7 @@ final class TerminalUITests: XCTestCase {
     private func launch(language: String, locale: String) {
         continueAfterFailure = false
         app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", locale, "-cursorBlink", "NO"]
-        if language == "en" { app.launchArguments += ["-keyBarHomeEnd", "NO"] }
+        if language == "en" { app.launchArguments += ["-keyBarHomeEnd", "NO", "-keyBarStacked", "NO"] }
         app.launch()
     }
 
@@ -85,7 +85,10 @@ final class TerminalUITests: XCTestCase {
             XCTAssertTrue(app.buttons["Home"].exists)
             XCTAssertTrue(app.buttons["End"].exists)
             let top = app.buttons[paste].frame.midY
+            XCTAssertTrue(app.buttons["Esc"].isHittable)
+            XCTAssertTrue(app.buttons[hide].isHittable)
             if enableStacking {
+                XCTAssertTrue(app.buttons["|"].isHittable)
                 XCTAssertGreaterThan(app.buttons[hide].frame.midY - top, 30)
                 XCTAssertEqual(app.buttons["Esc"].frame.midY, top, accuracy: 2)
                 XCTAssertEqual(app.buttons["|"].frame.midY, app.buttons[hide].frame.midY, accuracy: 2)
