@@ -90,13 +90,7 @@ jobs:
             -destination "platform=iOS Simulator,id=$TEST_UDID" -derivedDataPath build/dd \
             -only-testing:TerminalUITests -parallel-testing-enabled NO -resultBundlePath build/TerminalTests.xcresult \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
-            CODE_SIGNING_ALLOWED=NO 2>&1 | tee ui-test.log || {
-              if [[ "${{ inputs.device_ipa }}" == true ]] && grep -q 'Timed out waiting for AX loaded notification' ui-test.log && ! grep -q "Test Case .* started" ui-test.log; then
-                echo "::warning::The simulator accessibility service did not initialize. The app-hosted integration tests passed; gesture tests need a device."
-              else
-                exit 1
-              fi
-            }
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee ui-test.log
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -145,31 +139,10 @@ jobs:
         if: always() && !inputs.device_ipa
         with: { name: simulator, path: shots }
 
-      - name: Build unsigned device IPA
-        if: inputs.device_ipa
-        run: |
-          set -euo pipefail
-          cp build/dd/SourcePackages/checkouts/SwiftTerm/LICENSE licenses/SwiftTerm-LICENSE.txt
-          xcodebuild build -project LxTerm.xcodeproj -scheme LxTerm -configuration Release \
-            -destination 'generic/platform=iOS' -derivedDataPath build/dd \
-            CODE_SIGNING_ALLOWED=NO > device.log 2>&1 || { tail -n 120 device.log; exit 1; }
-          app=build/dd/Build/Products/Release-iphoneos/LxTerm.app
-          test -s "$app/rootfs-debian.tar.gz"
-          test -s "$app/web/lxweb.wasm"
-          test -s "$app/PlugIns/LxTermFiles.appex/LxTermFiles"
-          for lang in zh-Hans zh-Hant; do
-            test -s "$app/$lang.lproj/Localizable.strings"
-            test -s "$app/$lang.lproj/InfoPlist.strings"
-          done
-          lipo -verify_arch arm64 "$app/LxTerm"
-          mkdir -p build/Payload
-          ditto "$app" build/Payload/LxTerm.app
-          (cd build && ditto -c -k --keepParent Payload PocketDistro-unsigned.ipa)
-          unzip -tq build/PocketDistro-unsigned.ipa
-      - uses: actions/upload-artifact@v4
-        if: inputs.device_ipa
-        with:
-          name: PocketDistro-unsigned
-          path: build/PocketDistro-unsigned.ipa
-          if-no-files-found: error
-          retention-days: 14
+  device:
+    if: inputs.device_ipa
+    needs: simulator
+    uses: ./.github/workflows/device-ipa.yml
+    with:
+      tested_run: ${{ format('{0}', github.run_id) }}
+      runner: ${{ inputs.runner }}

@@ -1,0 +1,89 @@
+name: Package tested device IPA
+
+on:
+  workflow_call:
+    inputs:
+      tested_run: {type: string, required: true}
+      runner: {type: string, required: true}
+  workflow_dispatch:
+    inputs:
+      tested_run:
+        description: CI run ID with successful terminal integration and UI tests
+        type: string
+        required: true
+      runner:
+        description: Hosted macOS runner label
+        type: string
+        default: xcode-27
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  package:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 50
+    steps:
+      - name: Find the tested commit
+        id: tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.tested_run }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          api="repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
+          sha=$(gh api "$api" | jq -er 'select(.path == ".github/workflows/ci.yml" and .head_repository.full_name == env.GITHUB_REPOSITORY) | .head_sha')
+          gh api "$api/jobs?per_page=100" | jq -e '
+            [.jobs[] | select(.name == "simulator") | .steps[] | select(.conclusion == "success") | .name] |
+            (index("Test the key bar and paste against a live Debian shell") != null and
+             index("Test terminal editing, clipboard and Chinese settings") != null)'
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with: {ref: "${{ steps.tested.outputs.sha }}"}
+      - uses: actions/download-artifact@v4
+        with:
+          name: rootfs
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.tested_run }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+          path: lxios/web
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.tested_run }}
+      - name: Select Xcode 26 on macOS 15
+        if: startsWith(inputs.runner, 'macos-15')
+        run: sudo xcode-select --switch /Applications/Xcode_26.3.app
+      - name: Build and verify unsigned IPA
+        run: |
+          set -euo pipefail
+          mkdir -p licenses
+          cp LICENSE NOTICE.md licenses/
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild -resolvePackageDependencies -project LxTerm.xcodeproj -scheme LxTerm -derivedDataPath build/dd
+          cp build/dd/SourcePackages/checkouts/SwiftTerm/LICENSE licenses/SwiftTerm-LICENSE.txt
+          xcodebuild build -project LxTerm.xcodeproj -scheme LxTerm -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/dd \
+            CODE_SIGNING_ALLOWED=NO > device.log 2>&1 || { tail -n 120 device.log; exit 1; }
+          app=build/dd/Build/Products/Release-iphoneos/LxTerm.app
+          test -s "$app/rootfs-debian.tar.gz"
+          test -s "$app/web/lxweb.wasm"
+          for lang in zh-Hans zh-Hant; do
+            test -s "$app/$lang.lproj/Localizable.strings"
+            test -s "$app/$lang.lproj/InfoPlist.strings"
+          done
+          lipo "$app/LxTerm" -verify_arch arm64
+          lipo "$app/PlugIns/LxTermFiles.appex/LxTermFiles" -verify_arch arm64
+          mkdir -p build/Payload
+          ditto "$app" build/Payload/LxTerm.app
+          (cd build && ditto -c -k --keepParent Payload PocketDistro-unsigned.ipa)
+          unzip -tq build/PocketDistro-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PocketDistro-unsigned
+          path: build/PocketDistro-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
