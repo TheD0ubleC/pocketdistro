@@ -1,6 +1,6 @@
 # Contributing to Pocket Distro
 
-Thanks for helping! Pocket Distro (called Pocket Distro until November 2026) is licensed under **GPL-3.0-or-later**. Its `core/` is shared with LiquidAPK
+Thanks for helping! Pocket Distro (called LxTerm until November 2026) is licensed under **GPL-3.0-or-later**. Its `core/` is shared with LiquidAPK
 (github.com/heyobi/apk-on-iphone), which takes contributions on the same terms.
 
 ## Why there is a contributor agreement
