@@ -4,6 +4,8 @@
 name: CI
 
 on:
+  push:
+    tags: ['device-test-*']
   pull_request:
   workflow_dispatch:
 
@@ -56,7 +58,19 @@ jobs:
           xcodebuild build -project LxTerm.xcodeproj -scheme LxTerm -configuration Debug -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO > build.log 2>&1 \
             || { grep -E "error:" build.log | head -n 60 || true; tail -n 40 build.log; exit 1; }
+      - name: Test terminal editing, clipboard and Chinese settings
+        run: |
+          UDID=$(bash scripts/sim-device.sh "iPhone 17 Pro")
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool NO
+          xcodebuild test -project LxTerm.xcodeproj -scheme LxTerm -configuration Debug \
+            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/dd \
+            -parallel-testing-enabled NO -resultBundlePath build/TerminalTests.xcresult \
+            CODE_SIGNING_ALLOWED=NO > ui-test.log 2>&1 || { tail -n 160 ui-test.log; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: terminal-test-results, path: "build/TerminalTests.xcresult" }
       - name: Run and take screenshots
+        if: ${{ !startsWith(github.ref, 'refs/tags/device-test-') }}
         run: |
           set -eu
           UDID=$(bash scripts/sim-device.sh "iPhone 17 Pro")
@@ -92,5 +106,34 @@ jobs:
           echo "== second tab"; cat "$C/Documents/accel-2.log" | sed "s/\x1b\[[0-9;?]*[a-zA-Z]//g" | tail -n 30 || true; tail -n 2 "$C/Documents/accel.log"
           cat shots/lxterm.trace* | grep -E "stopped|not impl|exec|\[unix\]|\[tty\]|\[proc\]|ended|= -(22|38|95|9|14|13|1)$" | grep -v "^\[sched" | head -n 120 || true
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && !startsWith(github.ref, 'refs/tags/device-test-')
         with: { name: simulator, path: shots }
+
+      - name: Build unsigned device IPA
+        if: startsWith(github.ref, 'refs/tags/device-test-')
+        run: |
+          set -euo pipefail
+          cp build/dd/SourcePackages/checkouts/SwiftTerm/LICENSE licenses/SwiftTerm-LICENSE.txt
+          xcodebuild build -project LxTerm.xcodeproj -scheme LxTerm -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/dd \
+            CODE_SIGNING_ALLOWED=NO > device.log 2>&1 || { tail -n 120 device.log; exit 1; }
+          app=build/dd/Build/Products/Release-iphoneos/LxTerm.app
+          test -s "$app/rootfs-debian.tar.gz"
+          test -s "$app/web/lxweb.wasm"
+          test -s "$app/PlugIns/LxTermFiles.appex/LxTermFiles"
+          for lang in zh-Hans zh-Hant; do
+            test -s "$app/$lang.lproj/Localizable.strings"
+            test -s "$app/$lang.lproj/InfoPlist.strings"
+          done
+          lipo -verify_arch arm64 "$app/LxTerm"
+          mkdir -p build/Payload
+          ditto "$app" build/Payload/LxTerm.app
+          (cd build && ditto -c -k --keepParent Payload PocketDistro-unsigned.ipa)
+          unzip -tq build/PocketDistro-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/device-test-')
+        with:
+          name: PocketDistro-unsigned
+          path: build/PocketDistro-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
