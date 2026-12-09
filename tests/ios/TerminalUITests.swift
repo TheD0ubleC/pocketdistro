@@ -6,7 +6,7 @@ final class TerminalUITests: XCTestCase {
 
     private func launch(language: String, locale: String) {
         continueAfterFailure = false
-        app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", locale]
+        app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", locale, "-cursorBlink", "NO"]
         app.launch()
     }
 
@@ -20,7 +20,7 @@ final class TerminalUITests: XCTestCase {
     // Search the shell's actual output, then copy the matching line from the results.
     private func copyOutput(_ text: String) {
         app.buttons["More"].tap()
-        app.buttons["Search the Output"].tap()
+        app.buttons["magnifyingglass"].tap()
         let search = app.searchFields.firstMatch
         search.tap()
         search.typeText(text)
@@ -33,7 +33,7 @@ final class TerminalUITests: XCTestCase {
 
     func testTerminalEditingAndClipboard() {
         launch(language: "en", locale: "en_US")
-        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 90))
+        XCTAssertTrue(app.buttons["gearshape"].waitForExistence(timeout: 90))
         showKeyboard(paste: "Paste", toggle: "Show or hide the keyboard")
         app.typeText("=1234567890")
         app.buttons["Left arrow"].press(forDuration: 2)
@@ -59,8 +59,10 @@ final class TerminalUITests: XCTestCase {
             ("zh-Hant", "zh_TW", "設定", "顯示 Home 與 End 鍵", "完成", "貼上", "顯示或收起鍵盤")
         ] {
             launch(language: language, locale: locale)
-            XCTAssertTrue(app.buttons[settings].waitForExistence(timeout: 90))
-            app.buttons[settings].tap()
+            let settingsButton = app.buttons["gearshape"]
+            XCTAssertTrue(settingsButton.waitForExistence(timeout: 90))
+            XCTAssertEqual(settingsButton.label, settings)
+            settingsButton.tap()
             let toggle = app.switches[pin]
             XCTAssertTrue(toggle.waitForExistence(timeout: 5))
             if toggle.value as? String != "1" { toggle.tap() }

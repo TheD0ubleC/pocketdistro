@@ -19,7 +19,8 @@ enum Settings {
     }
 
     static var cursor: CursorStyle {
-        let blink = UserDefaults.standard.object(forKey: "cursorBlink") as? Bool ?? true
+        let defaults = UserDefaults.standard
+        let blink = defaults.object(forKey: "cursorBlink") == nil || defaults.bool(forKey: "cursorBlink")
         switch UserDefaults.standard.string(forKey: "cursor") ?? "block" {
         case "underline": return blink ? .blinkUnderline : .steadyUnderline
         case "bar": return blink ? .blinkBar : .steadyBar
