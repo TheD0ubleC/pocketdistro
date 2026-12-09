@@ -67,14 +67,16 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
 
     private func installKeyBar(on terminal: TerminalView) {
         // The keyboard host takes its accessory height when the view is installed.
-        let bar = KeyBar(session: self)
+        let layout = KeyBar.Layout()
+        guard keyBar?.layout != layout else { return }
+        let bar = KeyBar(session: self, layout: layout)
         keyBar = bar
         terminal.inputAccessoryView = bar
+        if terminal.isFirstResponder { terminal.reloadInputViews() }
     }
 
     @objc private func refreshKeyBar() {
         installKeyBar(on: view)
-        if view.isFirstResponder { view.reloadInputViews() }
     }
 
     /// A tap on the terminal brings the keyboard back after it was hidden.

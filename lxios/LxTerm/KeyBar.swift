@@ -5,15 +5,22 @@ import UIKit
 /// common symbols) and a key that really hides the keyboard. Replaces SwiftTerm's own
 /// accessory, whose last key swapped in a function-key keyboard instead of hiding.
 final class KeyBar: UIInputView {
+    struct Layout: Equatable {
+        let stacked = UserDefaults.standard.bool(forKey: "keyBarStacked")
+        let homeEnd = UserDefaults.standard.bool(forKey: "keyBarHomeEnd")
+        let symbols = UserDefaults.standard.object(forKey: "keyBarSymbols") as? Bool ?? true
+    }
+
+    let layout: Layout
     private weak var session: Session?
     private let ctrlButton = UIButton(type: .system)
 
     private let toolbarHeight: CGFloat
 
-    init(session: Session) {
+    init(session: Session, layout: Layout) {
         self.session = session
-        let defaults = UserDefaults.standard
-        let stacked = defaults.bool(forKey: "keyBarStacked")
+        self.layout = layout
+        let stacked = layout.stacked
         toolbarHeight = stacked ? 2 * KeyRow.rowHeight : KeyRow.rowHeight
         super.init(frame: CGRect(x: 0, y: 0, width: 390, height: toolbarHeight), inputViewStyle: .keyboard)
         allowsSelfSizing = true
@@ -50,12 +57,12 @@ final class KeyBar: UIInputView {
             let button = key(direction.title, icon: direction.icon, repeatable: direction.isArrow) { [weak session] in
                 session?.sendCursorKey(direction)
             }
-            button.isHidden = !direction.isArrow && !defaults.bool(forKey: "keyBarHomeEnd")
+            button.isHidden = !direction.isArrow && !layout.homeEnd
         }
         row = shortcutRow
         for symbol in ["|", "~", "/", "-", "_"] {
             let button = key(symbol) { [weak session] in session?.sendKeys(Array(symbol.utf8)) }
-            button.isHidden = defaults.object(forKey: "keyBarSymbols") as? Bool == false
+            button.isHidden = !layout.symbols
         }
         _ = key("^C") { [weak session] in session?.sendKeys([0x03]) }
         _ = key("^D") { [weak session] in session?.sendKeys([0x04]) }

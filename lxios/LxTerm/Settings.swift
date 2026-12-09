@@ -204,9 +204,6 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .onChange(of: keyBarStacked) { _, _ in NotificationCenter.default.post(name: .lxKeyBarLayoutChanged, object: nil) }
-            .onChange(of: keyBarHomeEnd) { _, _ in NotificationCenter.default.post(name: .lxKeyBarLayoutChanged, object: nil) }
-            .onChange(of: keyBarSymbols) { _, _ in NotificationCenter.default.post(name: .lxKeyBarLayoutChanged, object: nil) }
             .onChange(of: size) { _, v in
                 Settings.fontSize = v
                 NotificationCenter.default.post(name: .lxFontChanged, object: nil)
