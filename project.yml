@@ -83,7 +83,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: en
-        CFBundleLocalizations: [en, tr]
+        CFBundleLocalizations: [en, tr, zh-Hans, zh-Hant]
         LSRequiresIPhoneOS: true
         LSApplicationCategoryType: public.app-category.developer-tools
         ITSAppUsesNonExemptEncryption: false
