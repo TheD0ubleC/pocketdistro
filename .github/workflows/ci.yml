@@ -66,17 +66,29 @@ jobs:
           xcodebuild build -project LxTerm.xcodeproj -scheme LxTerm -configuration Debug -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO > build.log 2>&1 \
             || { grep -E "error:" build.log | head -n 60 || true; tail -n 40 build.log; exit 1; }
-      - name: Test terminal editing, clipboard and Chinese settings
+      - name: Boot the test iPhone
+        timeout-minutes: 10
         run: |
-          UDID=$(bash scripts/sim-device.sh "iPhone 17 Pro")
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool NO
+          UDID=$(bash scripts/sim-device.sh "iPhone 17 Pro")
+          echo "TEST_UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$UDID" -b
+      - name: Test terminal editing, clipboard and Chinese settings
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
           xcodebuild test -project LxTerm.xcodeproj -scheme LxTerm -configuration Debug \
-            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/dd \
+            -destination "platform=iOS Simulator,id=$TEST_UDID" -derivedDataPath build/dd \
             -parallel-testing-enabled NO -resultBundlePath build/TerminalTests.xcresult \
-            CODE_SIGNING_ALLOWED=NO > ui-test.log 2>&1 || { tail -n 160 ui-test.log; exit 1; }
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee ui-test.log
       - uses: actions/upload-artifact@v4
         if: failure()
-        with: { name: terminal-test-results, path: "build/TerminalTests.xcresult" }
+        with:
+          name: terminal-test-results
+          path: |
+            build/TerminalTests.xcresult
+            ui-test.log
       - name: Run and take screenshots
         if: ${{ !inputs.device_ipa }}
         run: |
