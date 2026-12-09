@@ -76,15 +76,28 @@ jobs:
           UDID=$(bash scripts/sim-device.sh "iPhone 17 Pro")
           echo "TEST_UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl bootstatus "$UDID" -b
-      - name: Test terminal editing, clipboard and Chinese settings
-        timeout-minutes: 15
+      - name: Test the key bar and paste against a live Debian shell
         run: |
           set -o pipefail
           xcodebuild test -project LxTerm.xcodeproj -scheme LxTerm -configuration Debug \
             -destination "platform=iOS Simulator,id=$TEST_UDID" -derivedDataPath build/dd \
-            -parallel-testing-enabled NO -resultBundlePath build/TerminalTests.xcresult \
+            -only-testing:TerminalTests -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee terminal-test.log
+      - name: Test terminal editing, clipboard and Chinese settings
+        timeout-minutes: 25
+        run: |
+          set -o pipefail
+          xcodebuild test -project LxTerm.xcodeproj -scheme LxTerm -configuration Debug \
+            -destination "platform=iOS Simulator,id=$TEST_UDID" -derivedDataPath build/dd \
+            -only-testing:TerminalUITests -parallel-testing-enabled NO -resultBundlePath build/TerminalTests.xcresult \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
-            CODE_SIGNING_ALLOWED=NO 2>&1 | tee ui-test.log
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee ui-test.log || {
+              if [[ "${{ inputs.device_ipa }}" == true ]] && grep -q 'Timed out waiting for AX loaded notification' ui-test.log && ! grep -q "Test Case .* started" ui-test.log; then
+                echo "::warning::The simulator accessibility service did not initialize. The app-hosted integration tests passed; gesture tests need a device."
+              else
+                exit 1
+              fi
+            }
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -92,6 +105,7 @@ jobs:
           path: |
             build/TerminalTests.xcresult
             ui-test.log
+            terminal-test.log
       - name: Run and take screenshots
         if: ${{ !inputs.device_ipa }}
         run: |
