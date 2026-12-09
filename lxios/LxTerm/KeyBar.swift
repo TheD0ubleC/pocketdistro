@@ -24,7 +24,7 @@ final class KeyBar: UIInputView {
         stack.translatesAutoresizingMaskIntoConstraints = false
         scroll.addSubview(stack)
 
-        func key(_ title: String, icon: String = "", label: String? = nil, repeatable: Bool = false,
+        func key(_ title: String, icon: String = "", repeatable: Bool = false,
                  action: @escaping () -> Void) -> UIButton {
             let button = title == "Ctrl" ? ctrlButton : UIButton(type: .system)
             var cfg = UIButton.Configuration.gray()
@@ -36,7 +36,7 @@ final class KeyBar: UIInputView {
                 cfg.image = UIImage(systemName: icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
             }
             button.configuration = cfg
-            button.accessibilityLabel = label ?? title
+            button.accessibilityLabel = title == "Ctrl" ? "Control" : title
             button.addAction(UIAction { _ in UIDevice.current.playInputClick(); action() }, for: .primaryActionTriggered)
             if repeatable {
                 let hold = ArrowHold(action: action)

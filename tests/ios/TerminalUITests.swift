@@ -1,5 +1,6 @@
 import XCTest
 
+@MainActor
 final class TerminalUITests: XCTestCase {
     private let app = XCUIApplication()
 
