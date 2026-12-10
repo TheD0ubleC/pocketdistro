@@ -137,7 +137,9 @@ struct MainView: View {
             try? await Task.sleep(for: .seconds(20))
             if ReviewAsk.due() { ReviewAsk.asked(); requestReview() }
         }
-        .sheet(isPresented: $showSettings) { SettingsView().environmentObject(store) }
+        .sheet(isPresented: $showSettings, onDismiss: {
+            NotificationCenter.default.post(name: .lxKeyBarLayoutChanged, object: nil)
+        }) { SettingsView().environmentObject(store) }
         .sheet(isPresented: $showDistros) {
             NavigationStack {
                 DistrosView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showDistros = false } } }
