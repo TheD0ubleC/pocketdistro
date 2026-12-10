@@ -9,6 +9,18 @@
             "state": "translated",
             "value": "Debian hazırlanıyor"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在准备 Debian"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在準備 Debian"
+          }
         }
       }
     },
@@ -18,6 +30,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Debian 13 bu iPhone'a bir kez açılır. Birkaç saniye sürer."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "首次启动时会将 Debian 13 解包到这台 iPhone，约需几秒钟。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "首次啟動時會將 Debian 13 解壓縮到這部 iPhone，約需幾秒鐘。"
           }
         }
       }
@@ -29,6 +53,18 @@
             "state": "translated",
             "value": "Debian hazırlanamadı"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法准备 Debian"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法準備 Debian"
+          }
         }
       }
     },
@@ -38,6 +74,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "İkinci kabuk"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第二个终端"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第二個終端機"
           }
         }
       }
@@ -49,6 +97,18 @@
             "state": "translated",
             "value": "Yeni kabuk"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新建终端"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新增終端機"
+          }
         }
       }
     },
@@ -58,6 +118,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ayarlar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定"
           }
         }
       }
@@ -69,6 +141,18 @@
             "state": "translated",
             "value": "Kabuğu kapat"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭终端"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關閉終端機"
+          }
         }
       }
     },
@@ -78,6 +162,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "[kabuk kapandı — yenisini başlatmak için dokunun]"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[Shell 已退出，轻点以启动新的 Shell]"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[Shell 已結束，點一下以啟動新的 Shell]"
           }
         }
       }
@@ -89,6 +185,18 @@
             "state": "translated",
             "value": "Yazı"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文本"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文字"
+          }
         }
       }
     },
@@ -98,6 +206,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Boyut"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字号"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字級"
           }
         }
       }
@@ -109,6 +229,18 @@
             "state": "translated",
             "value": "Boyutu terminalde iki parmakla da değiştirebilirsiniz."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "也可以在终端中双指缩放来调整字号。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "也可以在終端機中用兩指縮放來調整字級。"
+          }
         }
       }
     },
@@ -118,6 +250,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Renkler"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "颜色"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "顏色"
           }
         }
       }
@@ -129,6 +273,18 @@
             "state": "translated",
             "value": "Tema"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主题"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主題"
+          }
         }
       }
     },
@@ -138,6 +294,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gece"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "夜间"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "夜間"
           }
         }
       }
@@ -149,12 +317,36 @@
             "state": "translated",
             "value": "Kâğıt"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "纸张"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "紙張"
+          }
         }
       }
     },
     "Solarized": {
       "localizations": {
         "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solarized"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solarized"
+          }
+        },
+        "zh-Hant": {
           "stringUnit": {
             "state": "translated",
             "value": "Solarized"
@@ -169,6 +361,18 @@
             "state": "translated",
             "value": "Kehribar"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "琥珀"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "琥珀"
+          }
         }
       }
     },
@@ -178,6 +382,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Debian'ı sıfırla…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重置 Debian…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重置 Debian⋯"
           }
         }
       }
@@ -189,6 +405,18 @@
             "state": "translated",
             "value": "Hakkında"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关于"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關於"
+          }
         }
       }
     },
@@ -198,6 +426,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kaynak kodu (GPL-3.0)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "源代码（GPL-3.0）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原始碼（GPL-3.0）"
           }
         }
       }
@@ -209,6 +449,18 @@
             "state": "translated",
             "value": "Gizlilik"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐私"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隱私權"
+          }
         }
       }
     },
@@ -218,6 +470,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lisanslar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "许可证"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "授權條款"
           }
         }
       }
@@ -229,6 +493,18 @@
             "state": "translated",
             "value": "Bitti"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完成"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完成"
+          }
         }
       }
     },
@@ -238,6 +514,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Debian sıfırlansın mı?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重置 Debian？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要重置 Debian 嗎？"
           }
         }
       }
@@ -249,6 +537,18 @@
             "state": "translated",
             "value": "Sil ve yeniden aç"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "抹掉并重新解包"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除並重新解壓縮"
+          }
         }
       }
     },
@@ -258,6 +558,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kurulu paketler, Debian'daki dosyalarınız ve açık kabuklar silinir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安装的软件包和 Debian 中的个人文件将被删除，已打开的终端将被关闭。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安裝的套件與 Debian 中的個人檔案將被刪除，已開啟的終端機將會關閉。"
           }
         }
       }
@@ -269,6 +581,18 @@
             "state": "translated",
             "value": "Klavyeyi gizle"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起键盘"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起鍵盤"
+          }
         }
       }
     },
@@ -278,6 +602,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Klavyeyi göster ya da gizle"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示或收起键盘"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "顯示或收起鍵盤"
           }
         }
       }
@@ -289,6 +625,18 @@
             "state": "translated",
             "value": "Hızlandırılmış motor (beta)"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加速引擎（测试版）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加速引擎（測試版）"
+          }
         }
       }
     },
@@ -298,6 +646,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yeni sekmeler (⚡ ile işaretli) Debian'ı WebKit'in WebAssembly motorunda çalıştırır; programlar çalışırken derlenir, uzun işler birkaç kat hızlıdır. Sisteminizin bir kopyasıyla başlar, sonra kendi kopyasını tutar."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新标签页（带 ⚡ 标记）会在 WebKit 的 WebAssembly 引擎中运行 Debian。引擎会在运行时编译程序，使耗时任务提速数倍。首次使用时会复制当前系统，之后独立保存更改。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新分頁（標有 ⚡）會在 WebKit 的 WebAssembly 引擎中執行 Debian。引擎會在執行時編譯程式，讓耗時的工作加快數倍。首次使用時會複製目前的系統，之後獨立儲存更動。"
           }
         }
       }
@@ -309,6 +669,18 @@
             "state": "translated",
             "value": "Hızlandırılmış motor iOS tarafından durduruldu (bellek). Yeniden başlatmak için dokunun."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS 因内存不足停止了加速引擎。轻点以重新启动。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS 因記憶體不足而停止了加速引擎。點一下以重新啟動。"
+          }
         }
       }
     },
@@ -318,6 +690,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dosya kopyalanamadı: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法复制文件：%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法複製檔案：%@"
           }
         }
       }
@@ -329,6 +713,18 @@
             "state": "translated",
             "value": "Dosya alındı: /root/Files/%@"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已接收文件：/root/Files/%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已接收檔案：/root/Files/%@"
+          }
         }
       }
     },
@@ -338,6 +734,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Debian'daki sunucular için tarayıcı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "浏览 Debian 中的服务器"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "瀏覽 Debian 中的伺服器"
           }
         }
       }
@@ -349,6 +757,18 @@
             "state": "translated",
             "value": "Yenile"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新加载"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新載入"
+          }
         }
       }
     },
@@ -358,6 +778,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "İndirme başarısız oldu (HTTP %lld, %@)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载失败（HTTP %lld，%@）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下載失敗（HTTP %lld，%@）。"
           }
         }
       }
@@ -369,6 +801,18 @@
             "state": "translated",
             "value": "Bu görüntünün arm64 sürümü yok."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此镜像没有 arm64 版本。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此映像檔沒有 arm64 版本。"
+          }
         }
       }
     },
@@ -378,6 +822,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ sağlama toplamı tutmuyor: indirilen dosya kullanılmadı."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 的校验和不匹配，已弃用此次下载。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 的總和檢查碼不符，已捨棄這次下載。"
           }
         }
       }
@@ -389,6 +845,18 @@
             "state": "translated",
             "value": "Desteklenmeyen görüntü biçimi: %@"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不支持的镜像格式：%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不支援的映像檔格式：%@"
+          }
         }
       }
     },
@@ -398,6 +866,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Açılamadı: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法解包：%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法解壓縮：%@"
           }
         }
       }
@@ -409,6 +889,18 @@
             "state": "translated",
             "value": "Dağıtımlar"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发行版"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "發行版"
+          }
         }
       }
     },
@@ -418,6 +910,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "İndirme başarısız"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载失败"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下載失敗"
           }
         }
       }
@@ -429,6 +933,18 @@
             "state": "translated",
             "value": "Tamam"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "好"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "好"
+          }
         }
       }
     },
@@ -438,6 +954,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ kaldırılsın mı?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除 %@？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要移除 %@ 嗎？"
           }
         }
       }
@@ -449,6 +977,18 @@
             "state": "translated",
             "value": "Kaldır"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除"
+          }
         }
       }
     },
@@ -458,6 +998,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "İçinde kurulan ya da değiştirilen her şey silinir, sekmeleri kapanır."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此发行版中安装的内容和所有更改都将被删除，其标签页也将关闭。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此發行版中安裝的內容與所有更動都將被刪除，其分頁也將關閉。"
           }
         }
       }
@@ -469,6 +1021,18 @@
             "state": "translated",
             "value": "%@ · uygulamayla gelir"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 已内置"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 已內建"
+          }
         }
       }
     },
@@ -478,6 +1042,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ · yaklaşık %lld MB indirme"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 需下载约 %lld MB"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 約需下載 %lld MB"
           }
         }
       }
@@ -489,6 +1065,18 @@
             "state": "translated",
             "value": "Aç"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟"
+          }
         }
       }
     },
@@ -498,6 +1086,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "İndir"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下載"
           }
         }
       }
@@ -509,6 +1109,18 @@
             "state": "translated",
             "value": "Portlar: kabuklarda çalışan sunucular"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端口：终端中运行的服务器"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "連接埠：終端機中執行的伺服器"
+          }
         }
       }
     },
@@ -518,6 +1130,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Başka dağıtım indir…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "获取更多发行版…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取得更多發行版⋯"
           }
         }
       }
@@ -529,6 +1153,18 @@
             "state": "translated",
             "value": "Çalışan sunucu yok."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有正在运行的服务器。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "沒有執行中的伺服器。"
+          }
         }
       }
     },
@@ -538,6 +1174,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bir kabukta sunucu başlatın, burada görünür. Örneğin:"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在终端中启动服务器后，它就会出现在这里。例如："
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在終端機中啟動伺服器後，就會顯示在這裡。例如："
           }
         }
       }
@@ -549,6 +1197,18 @@
             "state": "translated",
             "value": "Kabuklarınızda dinleyen sunucular. Pocket Distro açık kaldıkça çalışmaya devam ederler."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这里列出了在终端中监听端口的服务器。Pocket Distro 保持打开时，它们会持续运行。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這裡列出在終端機中監聽連接埠的伺服器。Pocket Distro 保持開啟時，它們會持續執行。"
+          }
         }
       }
     },
@@ -558,6 +1218,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Başka port"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他端口"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他連接埠"
           }
         }
       }
@@ -569,6 +1241,18 @@
             "state": "translated",
             "value": "Port"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端口"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "連接埠"
+          }
         }
       }
     },
@@ -578,6 +1262,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Portlar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端口"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "連接埠"
           }
         }
       }
@@ -589,6 +1285,18 @@
             "state": "translated",
             "value": "Port %@ açıldı"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端口 %@ 已开放"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "連接埠 %@ 已開放"
+          }
         }
       }
     },
@@ -598,6 +1306,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kapat"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關閉"
           }
         }
       }
@@ -609,6 +1329,18 @@
             "state": "translated",
             "value": "Burada yanıt veren yok"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器没有响应"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "伺服器沒有回應"
+          }
         }
       }
     },
@@ -618,6 +1350,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tekrar dene"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重试"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再試一次"
           }
         }
       }
@@ -629,6 +1373,18 @@
             "state": "translated",
             "value": "Bu portta dinleyen sunucu yok. Bir kabukta başlatıp tekrar deneyin."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有服务器监听此端口。请先在终端中启动服务器，然后重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "沒有伺服器監聽此連接埠。請先在終端機中啟動伺服器，再試一次。"
+          }
         }
       }
     },
@@ -638,6 +1394,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Geri"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "后退"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上一頁"
           }
         }
       }
@@ -649,6 +1417,18 @@
             "state": "translated",
             "value": "İleri"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前进"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下一頁"
+          }
         }
       }
     },
@@ -658,6 +1438,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Otomatik (iPhone'a göre açık ya da koyu)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动（跟随 iPhone 的浅色或深色外观）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動（配合 iPhone 的淺色或深色外觀）"
           }
         }
       }
@@ -669,12 +1461,36 @@
             "state": "translated",
             "value": "Fonksiyon tuşları"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "功能键"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "功能鍵"
+          }
         }
       }
     },
     "Home": {
       "localizations": {
         "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Home"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Home"
+          }
+        },
+        "zh-Hant": {
           "stringUnit": {
             "state": "translated",
             "value": "Home"
@@ -689,6 +1505,18 @@
             "state": "translated",
             "value": "End"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "End"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "End"
+          }
         }
       }
     },
@@ -698,6 +1526,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Page Up"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "向上翻页"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上一頁"
           }
         }
       }
@@ -709,6 +1549,18 @@
             "state": "translated",
             "value": "Page Down"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "向下翻页"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下一頁"
+          }
         }
       }
     },
@@ -718,6 +1570,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ sıfırlansın mı?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重置 %@？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要重置 %@ 嗎？"
           }
         }
       }
@@ -729,6 +1593,18 @@
             "state": "translated",
             "value": "Sil ve yeniden indir"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "抹掉并重新下载"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除並重新下載"
+          }
         }
       }
     },
@@ -738,6 +1614,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "İçinde kurulan ya da değiştirilen her şey silinir ve temiz bir kopya indirilir. Sekmeleri kapanır."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此发行版中安装的内容和所有更改都将被删除，标签页将关闭，并重新下载一份系统。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此發行版中安裝的內容與所有更動都將被刪除，分頁將關閉，並會重新下載一份系統。"
           }
         }
       }
@@ -749,6 +1637,18 @@
             "state": "translated",
             "value": "Sıfırla"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重置"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重置"
+          }
         }
       }
     },
@@ -758,6 +1658,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sıfırla…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重置…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重置⋯"
           }
         }
       }
@@ -769,6 +1681,18 @@
             "state": "translated",
             "value": "Yeni Sekme"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新建标签页"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新增分頁"
+          }
         }
       }
     },
@@ -778,6 +1702,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sekmeyi Kapat"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭标签页"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關閉分頁"
           }
         }
       }
@@ -789,6 +1725,18 @@
             "state": "translated",
             "value": "Sonraki Sekme"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下一个标签页"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下一個分頁"
+          }
         }
       }
     },
@@ -798,6 +1746,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Önceki Sekme"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上一个标签页"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上一個分頁"
           }
         }
       }
@@ -809,6 +1769,18 @@
             "state": "translated",
             "value": "Sekme %lld"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "标签页 %lld"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分頁 %lld"
+          }
         }
       }
     },
@@ -818,6 +1790,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yazıyı Büyüt"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放大字体"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放大字級"
           }
         }
       }
@@ -829,6 +1813,18 @@
             "state": "translated",
             "value": "Yazıyı Küçült"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "缩小字体"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "縮小字級"
+          }
         }
       }
     },
@@ -838,6 +1834,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bölünmüş Görünüm"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分屏视图"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分割顯示"
           }
         }
       }
@@ -849,6 +1857,18 @@
             "state": "translated",
             "value": "Çıktıda Ara"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索终端输出"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜尋終端機輸出"
+          }
         }
       }
     },
@@ -858,6 +1878,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kayıtlı Komutlar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存的命令"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已儲存的指令"
           }
         }
       }
@@ -869,6 +1901,18 @@
             "state": "translated",
             "value": "Diğer"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更多"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更多"
+          }
         }
       }
     },
@@ -878,6 +1922,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Eşleşme yok"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有匹配结果"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找不到相符的結果"
           }
         }
       }
@@ -889,6 +1945,18 @@
             "state": "translated",
             "value": "Çıktıda ara"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索终端输出"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜尋終端機輸出"
+          }
         }
       }
     },
@@ -898,6 +1966,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kopyalandı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已複製"
           }
         }
       }
@@ -909,6 +1989,18 @@
             "state": "translated",
             "value": "Bir komuta dokunun, açık sekmeye yazılsın. Düzenlemek ya da silmek için kaydırın."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻点命令以将其输入当前标签页。轻扫可编辑或删除。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "點一下指令即可將它輸入目前的分頁。滑動可編輯或刪除。"
+          }
         }
       }
     },
@@ -918,6 +2010,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yeni komut"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新建命令"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新增指令"
           }
         }
       }
@@ -929,6 +2033,18 @@
             "state": "translated",
             "value": "Ad"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名称"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名稱"
+          }
         }
       }
     },
@@ -938,6 +2054,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Komut"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "命令"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "指令"
           }
         }
       }
@@ -949,6 +2077,18 @@
             "state": "translated",
             "value": "Çalıştır (Return'e bas)"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "执行命令（按回车键）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "執行指令（按 Return 鍵）"
+          }
         }
       }
     },
@@ -958,6 +2098,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vazgeç"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消"
           }
         }
       }
@@ -969,6 +2121,18 @@
             "state": "translated",
             "value": "Kaydet"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存"
+          }
         }
       }
     },
@@ -978,6 +2142,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sil"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刪除"
           }
         }
       }
@@ -989,6 +2165,18 @@
             "state": "translated",
             "value": "Düzenle"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "編輯"
+          }
         }
       }
     },
@@ -998,6 +2186,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Paketleri güncelle"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新软件包"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新套件"
           }
         }
       }
@@ -1009,6 +2209,18 @@
             "state": "translated",
             "value": "Sistem bilgisi"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统信息"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系統資訊"
+          }
         }
       }
     },
@@ -1018,6 +2230,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "/root/Files'ta web sunucusu"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 /root/Files 中启动网页服务器"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 /root/Files 中啟動網頁伺服器"
           }
         }
       }
@@ -1029,6 +2253,18 @@
             "state": "translated",
             "value": "Pocket Distro'da Komut Çalıştır"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Pocket Distro 中运行命令"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Pocket Distro 中執行指令"
+          }
         }
       }
     },
@@ -1038,6 +2274,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Seçilen dağıtımda yeni bir sekme açar ve komutu yazılmış gibi çalıştırır."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在所选发行版中新建标签页，像手动输入一样运行命令。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在所選的發行版中開啟新分頁，像手動輸入一樣執行指令。"
           }
         }
       }
@@ -1049,6 +2297,18 @@
             "state": "translated",
             "value": "Komutu Çalıştır ve Çıktıyı Al"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行命令并获取输出"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "執行指令並取得輸出"
+          }
         }
       }
     },
@@ -1058,6 +2318,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Komutu seçilen dağıtımda çalıştırır ve yazdıklarını kısayolun sonraki adımlarına verir. Süre sınırında durur."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在所选发行版中运行命令，将输出传给快捷指令的后续操作。达到时限后会停止。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在所選的發行版中執行指令，將輸出傳給捷徑的後續動作。達到時間上限後會停止。"
           }
         }
       }
@@ -1069,6 +2341,18 @@
             "state": "translated",
             "value": "Dağıtım"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发行版"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "發行版"
+          }
         }
       }
     },
@@ -1078,6 +2362,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Süre sınırı (saniye)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "时限（秒）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "時間上限（秒）"
           }
         }
       }
@@ -1089,6 +2385,18 @@
             "state": "translated",
             "value": "%@ komutunu %@ içinde çalıştır"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %2$@ 中运行 %1$@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %2$@ 中執行 %1$@"
+          }
         }
       }
     },
@@ -1098,6 +2406,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Önce Pocket Distro'yu bir kez açın: Debian ilk açılışta kurulur."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先打开一次 Pocket Distro，首次启动时会解包 Debian。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請先開啟一次 Pocket Distro，首次啟動時會解壓縮 Debian。"
           }
         }
       }
@@ -1109,6 +2429,18 @@
             "state": "translated",
             "value": "%@ indirilmemiş. Pocket Distro › Ayarlar › Dağıtımlar'dan indirin."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未下载 %@。请在 Pocket Distro › 设置 › 发行版中下载。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未下載 %@。請在 Pocket Distro › 設定 › 發行版中下載。"
+          }
         }
       }
     },
@@ -1118,6 +2450,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Komut başlatılamadı."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法启动命令。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法啟動指令。"
           }
         }
       }
@@ -1129,6 +2473,18 @@
             "state": "translated",
             "value": "Komut Çalıştır"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行命令"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "執行指令"
+          }
         }
       }
     },
@@ -1138,6 +2494,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sekmede Çalıştır"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在标签页中运行"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在分頁中執行"
           }
         }
       }
@@ -1149,6 +2517,18 @@
             "state": "translated",
             "value": "Yazı tipi"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字体"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字體"
+          }
         }
       }
     },
@@ -1158,6 +2538,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "İmleç"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "光标"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "游標"
           }
         }
       }
@@ -1169,6 +2561,18 @@
             "state": "translated",
             "value": "Blok"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "方块"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "方塊"
+          }
         }
       }
     },
@@ -1178,6 +2582,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Alt çizgi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下划线"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "底線"
           }
         }
       }
@@ -1189,6 +2605,18 @@
             "state": "translated",
             "value": "Çubuk"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "竖线"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直線"
+          }
         }
       }
     },
@@ -1198,6 +2626,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yanıp sönen imleç"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "光标闪烁"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "游標閃爍"
           }
         }
       }
@@ -1209,6 +2649,18 @@
             "state": "translated",
             "value": "Kayıtlı Komut"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存的命令"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已儲存的指令"
+          }
         }
       }
     },
@@ -1218,6 +2670,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kayıtlı Komutu Çalıştır"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行已保存的命令"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "執行已儲存的指令"
           }
         }
       }
@@ -1229,6 +2693,18 @@
             "state": "translated",
             "value": "Pocket Distro'daki kayıtlı komutlardan birini çalıştırır ve yazdıklarını döndürür."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行一条 Pocket Distro 已保存的命令并返回其输出。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "執行一條 Pocket Distro 已儲存的指令並傳回其輸出。"
+          }
         }
       }
     },
@@ -1238,6 +2714,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tamam."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已完成。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已完成。"
           }
         }
       }
@@ -1249,6 +2737,18 @@
             "state": "translated",
             "value": "Her gün çalıştır…"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每天运行…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每天執行⋯"
+          }
         }
       }
     },
@@ -1258,6 +2758,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Her kayıtlı komut Kestirmeler uygulamasında da görünür ve Siri ile adıyla çalışır: yeniden yazmanıza gerek yok."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有已保存的命令也会出现在「快捷指令」App 中。向 Siri 说出名称即可运行。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有已儲存的指令也會出現在「捷徑」App 中。向 Siri 說出名稱即可執行。"
           }
         }
       }
@@ -1269,6 +2781,18 @@
             "state": "translated",
             "value": "Kestirmeler'i açın, Otomasyon'a, sonra + (Yeni Otomasyon) düğmesine dokunun."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开「快捷指令」，轻点「自动化」，再轻点 + 以新建自动化。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打開「捷徑」，點一下「自動化」，再點 + 來新增自動化操作。"
+          }
         }
       }
     },
@@ -1278,6 +2802,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Günün Saati'ni seçin, saati ve Her Gün'ü ayarlayın, Hemen Çalıştır'ı seçin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择「特定时间」，设置时间和「每天」，然后选择「立即运行」。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選擇「特定時間」，設定時間與「每天」，再選擇「立即執行」。"
           }
         }
       }
@@ -1289,6 +2825,18 @@
             "state": "translated",
             "value": "Pocket Distro › Kayıtlı Komutu Çalıştır eylemini ekleyin ve listeden komutunuzu seçin. Sonucunu görmek için ardından Bildirim Göster ekleyin."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加「Pocket Distro › 运行已保存的命令」操作，从列表中选取命令。在其后添加「显示通知」即可查看输出。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加入「Pocket Distro › 執行已儲存的指令」動作，從列表中選取指令。在其後加入「顯示通知」即可查看輸出。"
+          }
         }
       }
     },
@@ -1298,6 +2846,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "iOS bu tür eylemlere yaklaşık 30 saniye verir: bir sayfadan veri çekmek, küçük bir betik ya da dosya yazmak sığar. Uzun işler için sekme açan Pocket Distro'da Komut Çalıştır'ı kullanın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS 给这类操作约 30 秒，适合获取网页、运行小脚本或写入文件。较长的任务可使用「在 Pocket Distro 中运行命令」，它会打开一个标签页。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS 給這類動作約 30 秒，適合擷取網頁、執行小型指令稿或寫入檔案。較長的工作可使用「在 Pocket Distro 中執行指令」，它會開啟一個分頁。"
           }
         }
       }
@@ -1309,6 +2869,18 @@
             "state": "translated",
             "value": "Örnek"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "示例"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "範例"
+          }
         }
       }
     },
@@ -1318,6 +2890,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Her Gün Çalıştır"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每天运行"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每天執行"
           }
         }
       }
@@ -1329,6 +2913,18 @@
             "state": "translated",
             "value": "Hava durumu"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "天气"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "天氣"
+          }
         }
       }
     },
@@ -1338,6 +2934,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pocket Distro'yu beğendin mi? Diğer uygulamalarıma göz at"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "喜欢 Pocket Distro？看看我的其他 App"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "喜歡 Pocket Distro 嗎？看看我的其他 App"
           }
         }
       }
@@ -1349,6 +2957,18 @@
             "state": "translated",
             "value": "Debian'ın yanında yeni sekmeler için Ubuntu, Alpine Linux, Fedora, AlmaLinux, Rocky Linux, openSUSE ve Arch Linux ARM de indirilebilir."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "除 Debian 外，还可以下载 Ubuntu、Alpine Linux、Fedora、AlmaLinux、Rocky Linux、openSUSE 和 Arch Linux ARM，并在新标签页中使用。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "除了 Debian，還可以下載 Ubuntu、Alpine Linux、Fedora、AlmaLinux、Rocky Linux、openSUSE 和 Arch Linux ARM，在新分頁中使用。"
+          }
         }
       }
     },
@@ -1358,6 +2978,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Her biri projenin kendi resmi arm64 görüntüsüdür; değiştirilmeden Docker Hub'dan indirilir ve SHA-256 özetiyle doğrulanır. Arch Linux ARM ise pacstrap'in yaptığı gibi kendi depolarından paket paket kurulur. İndirdikten sonra yeni sekme açarken + menüsünden seçin. Resmi değildir: bu projelerle bağlantılı değildir, onlarca desteklenmez."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这些发行版使用各项目未经修改的官方 arm64 镜像，从 Docker Hub 下载并核对 SHA-256 摘要。Arch Linux ARM 则像 pacstrap 一样，从自己的仓库逐个安装软件包。下载后，轻点 + 即可选择发行版并打开标签页。本 App 为非官方项目，与上述项目无隶属关系，也未获其背书。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這些發行版使用各專案未經修改的官方 arm64 映像檔，從 Docker Hub 下載並核對 SHA-256 摘要。Arch Linux ARM 則如同 pacstrap，從自己的套件庫逐一安裝套件。下載後，點一下 + 即可選擇發行版並開啟分頁。本 App 為非官方專案，與上述專案無隸屬關係，也未獲其背書。"
           }
         }
       }
@@ -1369,6 +3001,18 @@
             "state": "translated",
             "value": "Linux dağıtımlarının kendi arm64 programları (Debian, Ubuntu, Alpine Linux, Fedora, AlmaLinux, Rocky Linux, openSUSE, Arch Linux ARM) değiştirilmeden, bu iPhone'da JIT'siz bir AArch64 yorumlayıcısı ve Linux sistem çağrısı katmanıyla çalışır. Bu projelerle bağlantılı değildir, onlarca desteklenmez."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 iPhone 通过无 JIT 的 AArch64 解释器和 Linux 系统调用层，运行各发行版未经修改的 arm64 程序（Debian、Ubuntu、Alpine Linux、Fedora、AlmaLinux、Rocky Linux、openSUSE、Arch Linux ARM）。本 App 与这些项目无隶属关系，也未获其背书。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這部 iPhone 透過不使用 JIT 的 AArch64 直譯器與 Linux 系統呼叫層，執行各發行版未經修改的 arm64 程式（Debian、Ubuntu、Alpine Linux、Fedora、AlmaLinux、Rocky Linux、openSUSE、Arch Linux ARM）。本 App 與這些專案無隸屬關係，也未獲其背書。"
+          }
         }
       }
     },
@@ -1378,6 +3022,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Paket kaynakları"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "软件包源代码"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "套件原始碼"
           }
         }
       }
@@ -1389,6 +3045,18 @@
             "state": "translated",
             "value": "Her dağıtımdaki programlar o projenin kendi derlemeleridir, değiştirilmemiştir; kaynak kodlarını her proje burada yayımlar. Paket yöneticileri de indirebilir: örneğin apt source, dnf download --source ya da asp."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "各发行版中的程序均为项目发布的原版二进制文件。相应项目在此公布源代码，也可用包管理器获取，例如 apt source、dnf download --source 或 asp。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "各發行版中的程式均為專案發佈的原版二進位檔案。各專案在此處公開原始碼，也可透過套件管理工具取得，例如 apt source、dnf download --source 或 asp。"
+          }
         }
       }
     },
@@ -1398,6 +3066,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dağıtım renkleri"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用发行版配色"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用發行版配色"
           }
         }
       }
@@ -1409,6 +3089,18 @@
             "state": "translated",
             "value": "Bir dağıtımı sıfırla…"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重置发行版…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重置發行版⋯"
+          }
         }
       }
     },
@@ -1418,6 +3110,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Seçilen dağıtımda kurulan ya da değiştirilen her şeyi siler ve yerine temiz bir kopya koyar: Debian uygulamanın içinden, diğerleri yeniden indirilir. Bir sistem artık açılmıyorsa kullanın."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "抹掉所选发行版中安装的内容和所有更改，并重新安装系统。Debian 从 App 恢复，其他发行版会重新下载。系统无法启动时可使用此选项。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除所選發行版中安裝的內容與所有更動，並重新安裝系統。Debian 從 App 還原，其他發行版會重新下載。系統無法啟動時可使用此選項。"
           }
         }
       }
@@ -1429,6 +3133,18 @@
             "state": "translated",
             "value": "Sil ve temiz başlat"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "抹掉并重新开始"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除並重新開始"
+          }
         }
       }
     },
@@ -1438,6 +3154,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kurulu paketler, içindeki dosyalarınız (/root/Files'takiler hariç) ve açık sekmeleri silinir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安装的软件包和发行版中的个人文件将被删除，已打开的标签页将关闭。/root/Files 中的文件会保留。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安裝的套件與發行版中的個人檔案將被刪除，已開啟的分頁將關閉。/root/Files 中的檔案會保留。"
           }
         }
       }
@@ -1449,6 +3177,18 @@
             "state": "translated",
             "value": "Girdi"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輸入"
+          }
         }
       }
     },
@@ -1458,6 +3198,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Komuta standart girdisinden verilen metin."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过标准输入传给命令的文本。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "透過標準輸入傳給指令的文字。"
           }
         }
       }
@@ -1469,6 +3221,18 @@
             "state": "translated",
             "value": "Döviz kurları"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "汇率"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匯率"
+          }
         }
       }
     },
@@ -1478,6 +3242,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Not kaydet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存笔记"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存筆記"
           }
         }
       }
@@ -1489,6 +3265,18 @@
             "state": "translated",
             "value": "Metin istatistiği"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文本统计"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文字統計"
+          }
         }
       }
     },
@@ -1498,6 +3286,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Her sabah döviz kurları"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每天早晨查看汇率"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每天早晨查看匯率"
           }
         }
       }
@@ -1509,6 +3309,18 @@
             "state": "translated",
             "value": "Kayıtlı Komutu Çalıştır: Döviz kurları → Bildirim Göster"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行已保存的命令「汇率」→ 显示通知"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "執行已儲存的指令「匯率」→ 顯示通知"
+          }
         }
       }
     },
@@ -1518,6 +3330,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sesle not"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用语音记笔记"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用語音做筆記"
           }
         }
       }
@@ -1529,6 +3353,18 @@
             "state": "translated",
             "value": "Metni Dikte Et → Kayıtlı Komutu Çalıştır: Not kaydet, Girdi: Dikte Edilen Metin"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "听写文本 → 运行已保存的命令「保存笔记」（输入为听写文本）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "聽寫文字 → 執行已儲存的指令「儲存筆記」（輸入為聽寫文字）"
+          }
         }
       }
     },
@@ -1538,6 +3374,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kopyalanan metnin istatistiği"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "统计已复制的文本"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "統計已複製的文字"
           }
         }
       }
@@ -1549,6 +3397,18 @@
             "state": "translated",
             "value": "Panoyu Al → Kayıtlı Komutu Çalıştır: Metin istatistiği, Girdi: Pano → Sonucu Göster"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "获取剪贴板 → 运行已保存的命令「文本统计」（输入为剪贴板）→ 显示结果"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取得剪貼板 → 執行已儲存的指令「文字統計」（輸入為剪貼板）→ 顯示結果"
+          }
         }
       }
     },
@@ -1558,6 +3418,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hava durumunu sesli oku"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "朗读天气"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "朗讀天氣"
           }
         }
       }
@@ -1569,6 +3441,18 @@
             "state": "translated",
             "value": "Kayıtlı Komutu Çalıştır: Hava durumu → Metni Seslendir"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行已保存的命令「天气」→ 朗读文本"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "執行已儲存的指令「天氣」→ 朗讀文字"
+          }
         }
       }
     },
@@ -1578,6 +3462,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Betikler Dosyalar › Pocket Distro › Examples klasöründe (/root/Files/Examples), bir README ile birlikte. Değiştirin ya da kendinizinkini yazın: kestirmeden gelen girdi standart girdiye ulaşır."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "脚本和 README 位于「文件 › Pocket Distro › Examples」（/root/Files/Examples）。你可以修改或编写脚本。快捷指令传入的数据可从标准输入读取。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "指令稿和 README 位於「檔案 › Pocket Distro › Examples」（/root/Files/Examples）。你可以修改或撰寫指令稿。捷徑傳入的資料可從標準輸入讀取。"
           }
         }
       }
@@ -1589,6 +3485,18 @@
             "state": "translated",
             "value": "Varsayılan dağıtım"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认发行版"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "預設發行版"
+          }
         }
       }
     },
@@ -1598,6 +3506,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Varsayılan Yap"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设为默认"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設為預設"
           }
         }
       }
@@ -1609,6 +3529,18 @@
             "state": "translated",
             "value": "Ekle"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加入"
+          }
         }
       }
     },
@@ -1618,6 +3550,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "İndirmeyi iptal et"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消下载"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消下載"
           }
         }
       }
@@ -1629,6 +3573,18 @@
             "state": "translated",
             "value": "%@ · indiriliyor…"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 正在下载…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 正在下載⋯"
+          }
         }
       }
     },
@@ -1638,6 +3594,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dağıtım yok"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有发行版"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "沒有發行版"
           }
         }
       }
@@ -1649,6 +3617,18 @@
             "state": "translated",
             "value": "Debian'ı yeniden ekleyin ya da başka bir dağıtım indirin."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新添加 Debian 或下载其他发行版。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新加入 Debian 或下載其他發行版。"
+          }
         }
       }
     },
@@ -1658,6 +3638,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Boş: Pocket Distro Ayarları'ndaki varsayılan dağıtım."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "留空以使用 Pocket Distro 设置中的默认发行版。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "留白以使用 Pocket Distro 設定中的預設發行版。"
           }
         }
       }
@@ -1669,6 +3661,18 @@
             "state": "translated",
             "value": "Araç"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工具"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工具"
+          }
         }
       }
     },
@@ -1678,6 +3682,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Linux Aracı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Linux 工具"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Linux 工具"
           }
         }
       }
@@ -1689,6 +3705,18 @@
             "state": "translated",
             "value": "Değer"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "参数"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "引數"
+          }
         }
       }
     },
@@ -1698,6 +3726,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bulunduğum yerde hava"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地天气"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "當地天氣"
           }
         }
       }
@@ -1709,6 +3749,18 @@
             "state": "translated",
             "value": "Site ayakta mı?"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网站可以访问吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "網站可以連線嗎？"
+          }
         }
       }
     },
@@ -1718,6 +3770,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ağım"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我的网络"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我的網路"
           }
         }
       }
@@ -1729,6 +3793,18 @@
             "state": "translated",
             "value": "Güçlü şifre"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "强密码"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高強度密碼"
+          }
         }
       }
     },
@@ -1738,6 +3814,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kelime tanımı"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查词"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查單字"
           }
         }
       }
@@ -1749,6 +3837,18 @@
             "state": "translated",
             "value": "Hacker News ön sayfa"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hacker News 首页"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hacker News 首頁"
+          }
         }
       }
     },
@@ -1758,6 +3858,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hava Durumu"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地天气"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "當地天氣"
           }
         }
       }
@@ -1769,6 +3881,18 @@
             "state": "translated",
             "value": "Site Ayakta mı?"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查网站状态"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檢查網站狀態"
+          }
         }
       }
     },
@@ -1778,6 +3902,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ağım"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我的网络"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我的網路"
           }
         }
       }
@@ -1789,6 +3925,18 @@
             "state": "translated",
             "value": "Döviz Kurları"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "汇率"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匯率"
+          }
         }
       }
     },
@@ -1798,6 +3946,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Güçlü Şifre"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "强密码"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高強度密碼"
           }
         }
       }
@@ -1809,12 +3969,36 @@
             "state": "translated",
             "value": "Kelime Tanımı"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查词"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查單字"
+          }
         }
       }
     },
     "Hacker News": {
       "localizations": {
         "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hacker News"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hacker News"
+          }
+        },
+        "zh-Hant": {
           "stringUnit": {
             "state": "translated",
             "value": "Hacker News"
@@ -1829,6 +4013,18 @@
             "state": "translated",
             "value": "%@ çalıştır"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行 %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "執行 %@"
+          }
         }
       }
     },
@@ -1838,6 +4034,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Değer alan araçlar için site, para birimi, şifre uzunluğu ya da kelime."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "适用时，可输入网站、货币、密码长度或要查询的单词。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "視工具需要，輸入網站、貨幣、密碼長度或要查詢的單字。"
           }
         }
       }
@@ -1849,6 +4057,18 @@
             "state": "translated",
             "value": "Bu cihazdaki Linux'ta çalışan hazır araçlar: bulunduğun yerde hava, bir sitenin ayakta olup olmadığı, ağın, döviz kurları, güçlü şifre, kelime tanımı, Hacker News."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这些工具在本机的 Linux 中运行，可查询本地天气、网站状态、网络信息、汇率和词义，生成强密码，或浏览 Hacker News。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這些工具在本機的 Linux 中執行，可查詢當地天氣、網站狀態、網路資訊、匯率及字義，產生高強度密碼，或瀏覽 Hacker News。"
+          }
         }
       }
     },
@@ -1858,6 +4078,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kabuk başlatılamadı (%2$@ içinde %1$@). Onarım /root ve /home içindeki dosyalarınızı korur: Ayarlar › Dağıtımlar."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法启动 Shell（%2$@ 中的 %1$@）。前往「设置 › 发行版」修复系统，可保留 /root 和 /home 中的文件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法啟動 Shell（%2$@ 中的 %1$@）。前往「設定 › 發行版」修復系統，可保留 /root 與 /home 中的檔案。"
           }
         }
       }
@@ -1869,6 +4101,18 @@
             "state": "translated",
             "value": "Onar"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修复"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修復"
+          }
         }
       }
     },
@@ -1878,6 +4122,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Onar…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修复…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修復⋯"
           }
         }
       }
@@ -1889,6 +4145,18 @@
             "state": "translated",
             "value": "%@ onarılsın mı?"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修复 %@？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要修復 %@ 嗎？"
+          }
         }
       }
     },
@@ -1898,6 +4166,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Onar (/root ve /home korunur)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修复（保留 /root 和 /home）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修復（保留 /root 和 /home）"
           }
         }
       }
@@ -1909,6 +4189,18 @@
             "state": "translated",
             "value": "%@ başlatılamadı"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 无法启动"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 無法啟動"
+          }
         }
       }
     },
@@ -1918,6 +4210,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Şimdi Değil"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂不"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "稍後再說"
           }
         }
       }
@@ -1929,6 +4233,18 @@
             "state": "translated",
             "value": "%@ · onarılıyor…"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 正在修复…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 正在修復⋯"
+          }
         }
       }
     },
@@ -1938,6 +4254,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sistemin temiz bir kopyası kurulur ve denetlenir. /root ve /home içindeki dosyalarınız korunur; kurduğunuz paketler ve başka yerlerdeki değişiklikler korunmaz. Sekmeleri kapatılır."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将安装并检查一份全新的系统。/root 和 /home 中的文件会保留，自行安装的软件包和其他位置的更改将被移除。此发行版的标签页将关闭。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "將安裝並檢查一份全新的系統。/root 與 /home 中的檔案會保留，自行安裝的套件與其他位置的更動將被移除。此發行版的分頁將關閉。"
           }
         }
       }
@@ -1949,6 +4277,18 @@
             "state": "translated",
             "value": "Yeni kopyanın kabuğu başlamadı, bu yüzden kullanılmadı."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新系统的 Shell 未能启动，已保留原系统。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新系統的 Shell 無法啟動，已保留原系統。"
+          }
         }
       }
     },
@@ -1958,6 +4298,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Komut çalışırken ekranı açık tut"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "命令运行时保持屏幕常亮"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "執行指令時保持螢幕開啟"
           }
         }
       }
@@ -1969,6 +4321,18 @@
             "state": "translated",
             "value": "Ekran kilitlenince iOS Pocket Distro'yu duraklatır; uzun bir komut (kurulum, derleme) siz dönene kadar durur. Komut satırındayken ekran her zamanki gibi kilitlenir."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "锁屏后 iOS 会暂停 Pocket Distro，安装或构建等耗时命令会暂停，直到你返回 App。终端等待输入时，屏幕仍会正常锁定。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鎖定螢幕後，iOS 會暫停 Pocket Distro，安裝或建置等耗時指令會暫停，直到你返回 App。終端機等待輸入時，螢幕仍會正常鎖定。"
+          }
         }
       }
     },
@@ -1978,6 +4342,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hızlandırmalar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "性能加速"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "效能加速"
           }
         }
       }
@@ -1989,6 +4365,18 @@
             "state": "translated",
             "value": "AlmaLinux'un paket araçları kısmen önceden çevrilmiş kodla çalışır; dnf de her komutta Python'u baştan başlatmak yerine kaydedilmiş bir açılıştan devam eder. Bir program beklenmedik davranırsa karşılaştırmak için kapatın; Pocket Distro bir sonraki açılışında geçerli olur."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AlmaLinux 的包管理工具会运行部分预先翻译的代码。dnf 会从已保存的状态恢复，省去每次启动 Python 的时间。若程序行为异常，可关闭此选项进行比较。更改会在下次启动 Pocket Distro 时生效。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AlmaLinux 的套件管理工具會執行部分預先轉譯的程式碼。dnf 會從已儲存的狀態繼續，省去每次啟動 Python 的時間。若程式行為異常，可關閉此選項進行比較。更動會在下次啟動 Pocket Distro 時生效。"
+          }
         }
       }
     },
@@ -1998,6 +4386,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Komutlar arka planda çalışmaya devam etsin"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在后台继续运行命令"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在背景繼續執行指令"
           }
         }
       }
@@ -2009,6 +4409,18 @@
             "state": "translated",
             "value": "Bir komut çalışırken (kurulum, indirme, derleme) Pocket Distro'dan çıkarsan çalışmaya devam eder; ilerlemesi kilit ekranında ve Dynamic Island'da görünür. Telefonun kaynağa ihtiyacı olursa iOS yine de durdurabilir; sen de oradan durdurabilirsin."
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装、下载或构建期间离开 Pocket Distro，命令会继续运行，进度会显示在锁定屏幕和灵动岛上。iOS 在资源不足时仍可能停止命令，你也可以在那里手动停止。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安裝、下載或建置期間離開 Pocket Distro，指令會繼續執行，進度會顯示在鎖定畫面與動態島上。iOS 在資源不足時仍可能停止指令，你也可以在那裡手動停止。"
+          }
         }
       }
     },
@@ -2018,6 +4430,62 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pocket Distro'da çalışıyor"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在 Pocket Distro 中运行"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在 Pocket Distro 中執行"
+          }
+        }
+      }
+    },
+    "Examples": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "示例"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "範例"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Örnekler"
+          }
+        }
+      }
+    },
+    "The app is missing rootfs-debian.tar.gz.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App 中缺少 rootfs-debian.tar.gz。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App 中缺少 rootfs-debian.tar.gz。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uygulamada rootfs-debian.tar.gz eksik."
           }
         }
       }

@@ -44,7 +44,7 @@ final class Store: ObservableObject {
         DispatchQueue.global(qos: .userInitiated).async {
             try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             guard let tarball = Bundle.main.path(forResource: "rootfs-debian", ofType: "tar.gz") else {
-                DispatchQueue.main.async { self.phase = .failed("rootfs-debian.tar.gz is not in the app") }
+                DispatchQueue.main.async { self.phase = .failed(String(localized: "The app is missing rootfs-debian.tar.gz.")) }
                 return
             }
             let box = Unmanaged.passRetained(ProgressBox { f in
