@@ -1,0 +1,66 @@
+import XCTest
+
+@MainActor
+final class KeyBarUITests: XCTestCase {
+    private let app = XCUIApplication()
+
+    private func launch(extraArguments: [String] = []) {
+        continueAfterFailure = false
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-cursorBlink", "NO"] + extraArguments
+        app.launch()
+        XCTAssertTrue(app.buttons["gearshape"].waitForExistence(timeout: 90))
+    }
+
+    private func showKeyboard() {
+        if !app.buttons["Hide keyboard"].waitForExistence(timeout: 3) {
+            app.buttons["Show or hide the keyboard"].tap()
+        }
+        XCTAssertTrue(app.buttons["Hide keyboard"].waitForExistence(timeout: 5))
+    }
+
+    func testArrowHoldRepeatsAndTapMovesOnce() {
+        launch(extraArguments: ["-keyBarHomeEnd", "NO", "-keyBarStacked", "NO"])
+        showKeyboard()
+        app.typeText("=1234567890")
+        app.buttons["Left arrow"].press(forDuration: 2)
+        app.typeText("v\nv=${v}.")
+        app.buttons["Left arrow"].tap()
+        app.typeText("X\necho RESULT=$v\n")
+        app.buttons["More"].tap()
+        app.buttons["magnifyingglass"].tap()
+        let search = app.searchFields.firstMatch
+        search.tap()
+        search.typeText("RESULT=1234567890X.")
+        XCTAssertTrue(app.buttons["RESULT=1234567890X."].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    func testRowPositionsAndPersistence() {
+        executionTimeAllowance = 300
+        for enableStacking in [true, false] {
+            launch()
+            app.buttons["gearshape"].tap()
+            let switchControl = app.switches["Stack toolbar in two rows"]
+            XCTAssertTrue(switchControl.waitForExistence(timeout: 5))
+            if !enableStacking { XCTAssertEqual(switchControl.value as? String, "1") }
+            let value = enableStacking ? "1" : "0"
+            if switchControl.value as? String != value {
+                switchControl.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+            }
+            XCTAssertEqual(switchControl.value as? String, value)
+            app.buttons["Done"].tap()
+            showKeyboard()
+            let esc = app.buttons["Esc"], hide = app.buttons["Hide keyboard"]
+            XCTAssertTrue(esc.isHittable)
+            XCTAssertTrue(hide.isHittable)
+            if enableStacking {
+                let pipe = app.buttons["|"]
+                XCTAssertTrue(pipe.isHittable)
+                XCTAssertGreaterThan(hide.frame.midY - esc.frame.midY, 30)
+                XCTAssertEqual(pipe.frame.midY, hide.frame.midY, accuracy: 2)
+            } else {
+                XCTAssertEqual(esc.frame.midY, hide.frame.midY, accuracy: 2)
+            }
+            app.terminate()
+        }
+    }
+}
