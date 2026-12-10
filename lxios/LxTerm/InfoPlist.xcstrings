@@ -9,6 +9,18 @@
             "state": "translated",
             "value": "Pocket Distro"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pocket Distro"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pocket Distro"
+          }
         }
       }
     },
@@ -18,6 +30,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Terminalde çalıştırdığınız programlar (curl, bir paket yöneticisi, ssh, bir web sunucusu) ağınızdaki aygıtlara bağlanabilir."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你在终端中运行的程序（如 curl、包管理器、ssh 或网页服务器）可以连接到本地网络中的设备。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你在終端機中執行的程式（例如 curl、套件管理工具、ssh 或網頁伺服器）可以連線到區域網路中的裝置。"
           }
         }
       }
