@@ -73,6 +73,7 @@ final class KeyBar: UIInputView {
         stack.addArrangedSubview(fn)
 
         let hide = UIButton(type: .system)
+        var scrollTrailing = hide.leadingAnchor
         var hc = UIButton.Configuration.filled()
         hc.cornerStyle = .medium
         hc.image = UIImage(systemName: "keyboard.chevron.compact.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
@@ -84,11 +85,34 @@ final class KeyBar: UIInputView {
 
         addSubview(scroll)
         addSubview(hide)
+
+        let paste = UIButton(type: .system)
+        var pc = UIButton.Configuration.gray()
+        pc.cornerStyle = .medium
+        pc.image = UIImage(systemName: "doc.on.clipboard")
+        paste.configuration = pc
+        paste.accessibilityLabel = String(localized: "Paste")
+        paste.accessibilityHint = String(localized: "Touch and hold for selection and copy options.")
+        paste.addAction(UIAction { [weak session] _ in session?.view.paste(nil) }, for: .primaryActionTriggered)
+        paste.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak session] completion in
+            guard let view = session?.view else { completion([]); return }
+            completion([
+                UIAction(title: String(localized: "Select All Output")) { [weak view] _ in view?.selectAll(nil) },
+                UIAction(title: String(localized: "Copy Selection"), attributes: view.getSelection()?.isEmpty == false ? [] : .disabled) { [weak view] _ in view?.copy(nil) }
+            ])
+        }])
+        paste.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(paste)
+        NSLayoutConstraint.activate([
+            paste.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
+            paste.trailingAnchor.constraint(equalTo: scrollTrailing, constant: -6),
+        ])
+        scrollTrailing = paste.leadingAnchor
         NSLayoutConstraint.activate([
             hide.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
             hide.centerYAnchor.constraint(equalTo: centerYAnchor),
             scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: hide.leadingAnchor, constant: -6),
+            scroll.trailingAnchor.constraint(equalTo: scrollTrailing, constant: -6),
             scroll.topAnchor.constraint(equalTo: topAnchor),
             scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
             stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 6),

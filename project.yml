@@ -106,6 +106,29 @@ targets:
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
+  TerminalTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [tests/ios-hosted]
+    dependencies:
+      - target: LxTerm
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.heyobi.lxterm.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/LxTerm.app/LxTerm
+        BUNDLE_LOADER: $(TEST_HOST)
+  TerminalUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [tests/ios]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.heyobi.lxterm.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: LxTerm
+    dependencies:
+      - target: LxTerm
   LxTermFiles:                      # LxTerm in the Files app's Locations (File Provider)
     type: app-extension
     platform: iOS
@@ -144,5 +167,7 @@ schemes:
     build:
       targets:
         LxTerm: all
+    test:
+      targets: [TerminalTests, TerminalUITests]
     archive:
       config: Release
