@@ -50,7 +50,7 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     var logPath: URL { Store.sessionsDir.appendingPathComponent("\(id).log") }
 
     private func makeView() -> TerminalView {
-        let tv = TerminalView(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
+        let tv = ShellTerminalView(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
         tv.terminalDelegate = self
         Theme.of(distro).apply(to: tv)
         tv.font = Settings.font
@@ -326,9 +326,11 @@ final class Session: NSObject, ObservableObject, Identifiable, TerminalViewDeleg
     }
 
     func send(source: TerminalView, data inData: ArraySlice<UInt8>) {
-        let data = UserDefaults.standard.object(forKey: "plainQuotes") as? Bool ?? true ? Session.plainPunctuation(inData) : inData
+        let isPaste = (source as? ShellTerminalView)?.isPasting == true
+        let plainQuotes = UserDefaults.standard.object(forKey: "plainQuotes") as? Bool ?? true
+        let data = !isPaste && plainQuotes ? Session.plainPunctuation(inData) : inData
         if exited { restart(); return }
-        if ctrlArmed, data.count == 1 { sendKeys([data[data.startIndex]]); return }
+        if !isPaste, ctrlArmed, data.count == 1 { sendKeys([data[data.startIndex]]); return }
         if webRunning { WebEngine.shared.input(self, Array(data)); return }
         guard let handle else { return }
         data.withUnsafeBufferPointer { b in
@@ -364,4 +366,14 @@ extension Notification.Name {
     static let lxFontChanged = Notification.Name("lxFontChanged")
     /// A tab's shell could not be started (object: the distribution's id): Repair is offered.
     static let lxCannotStart = Notification.Name("lxCannotStart")
+}
+
+private final class ShellTerminalView: TerminalView {
+    private(set) var isPasting = false
+
+    override func paste(_ sender: Any?) {
+        isPasting = true
+        defer { isPasting = false }
+        super.paste(sender)
+    }
 }
