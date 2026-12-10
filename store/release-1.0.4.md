@@ -12,6 +12,8 @@ Faster, and more programs run:
 • Node.js, npm, Bun, Java (javac and java), Go and Claude Code now run
 • sudo and su work, process substitution in bash (<(…)) works, time shows the right numbers
 • The Files app shows the location as Pocket Distro
+• Paste key on the key bar, arrows repeat when held, optional Home/End and a two-row key bar (Settings)
+• Now in Simplified and Traditional Chinese
 • Many smaller fixes for compatibility with Linux
 
 ### tr
@@ -22,6 +24,8 @@ Daha hızlı, daha çok program çalışıyor:
 • Node.js, npm, Bun, Java (javac ve java), Go ve Claude Code artık çalışıyor
 • sudo ve su çalışıyor, bash'te süreç yerine koyma (<(…)) çalışıyor, time doğru sayıları gösteriyor
 • Dosyalar uygulamasında konum Pocket Distro adıyla görünüyor
+• Tuş çubuğunda Yapıştır tuşu, basılı tutulan ok tuşları tekrar ediyor, isteğe bağlı Home/End ve iki satırlı tuş çubuğu (Ayarlar)
+• Artık Basitleştirilmiş ve Geleneksel Çince
 • Linux uyumluluğu için birçok küçük düzeltme
 
 ### es-MX
@@ -32,6 +36,8 @@ Más rápido, y funcionan más programas:
 • Ahora funcionan Node.js, npm, Bun, Java (javac y java), Go y Claude Code
 • sudo y su funcionan, la sustitución de procesos de bash (<(…)) funciona, time muestra los números correctos
 • La app Archivos muestra la ubicación como Pocket Distro
+• Tecla Pegar en la barra de teclas, las flechas se repiten al mantenerlas, Inicio/Fin opcionales y una barra de dos filas (Ajustes)
+• Ahora en chino simplificado y tradicional
 • Muchas correcciones menores de compatibilidad con Linux
 
 ### pt-BR
@@ -42,6 +48,8 @@ Mais rápido, e mais programas funcionam:
 • Agora funcionam Node.js, npm, Bun, Java (javac e java), Go e Claude Code
 • sudo e su funcionam, a substituição de processos do bash (<(…)) funciona, o time mostra os números certos
 • O app Arquivos mostra o local como Pocket Distro
+• Tecla Colar na barra de teclas, as setas se repetem ao segurar, Home/End opcionais e uma barra em duas linhas (Ajustes)
+• Agora em chinês simplificado e tradicional
 • Muitas correções menores de compatibilidade com o Linux
 
 ### de-DE
@@ -52,6 +60,8 @@ Schneller, und mehr Programme laufen:
 • Node.js, npm, Bun, Java (javac und java), Go und Claude Code laufen jetzt
 • sudo und su funktionieren, Prozesssubstitution in bash (<(…)) funktioniert, time zeigt die richtigen Zahlen
 • Die Dateien-App zeigt den Ort als Pocket Distro
+• Einfügen-Taste in der Tastenleiste, Pfeiltasten wiederholen beim Halten, optional Pos1/Ende und eine zweizeilige Leiste (Einstellungen)
+• Jetzt auf Chinesisch, vereinfacht und traditionell
 • Viele kleinere Korrekturen für die Linux-Kompatibilität
 
 ## Sources for the numbers (phone, 1.0.3 → 1.0.4 TestFlight)
