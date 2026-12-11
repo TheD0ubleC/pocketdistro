@@ -6,6 +6,15 @@ name: CI
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      device_ipa:
+        description: Package an unsigned IPA after the terminal UI tests pass
+        type: boolean
+        default: false
+      runner:
+        description: Hosted macOS runner label (for example xcode-27 or macos-26-intel)
+        type: string
+        default: xcode-27
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -40,7 +49,7 @@ jobs:
 
   simulator:
     needs: [roots, web]
-    runs-on: xcode-27
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
     timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
@@ -48,6 +57,11 @@ jobs:
         with: { name: rootfs }
       - uses: actions/download-artifact@v4
         with: { name: web, path: lxios/web }
+      - name: Select Xcode 26 on macOS 15
+        if: startsWith(inputs.runner, 'macos-15')
+        run: sudo xcode-select --switch /Applications/Xcode_26.3.app
+      - name: Check the Metal compiler used by SwiftTerm
+        run: xcrun --sdk iphoneos metal --version || xcodebuild -downloadComponent MetalToolchain
       - name: Build for the simulator
         run: |
           set -o pipefail
@@ -56,7 +70,39 @@ jobs:
           xcodebuild build -project LxTerm.xcodeproj -scheme LxTerm -configuration Debug -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO > build.log 2>&1 \
             || { grep -E "error:" build.log | head -n 60 || true; tail -n 40 build.log; exit 1; }
+      - name: Boot the test iPhone
+        timeout-minutes: 10
+        run: |
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool NO
+          UDID=$(bash scripts/sim-device.sh "iPhone 15 Pro Max")
+          echo "TEST_UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$UDID" -b
+      - name: Test pinch zoom, keyboard focus, key bar and paste
+        run: |
+          set -o pipefail
+          xcodebuild test -project LxTerm.xcodeproj -scheme LxTerm -configuration Debug \
+            -destination "platform=iOS Simulator,id=$TEST_UDID" -derivedDataPath build/dd \
+            -only-testing:TerminalTests -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee terminal-test.log
+      - name: Test pinch gestures, terminal editing, clipboard and Chinese settings
+        timeout-minutes: 25
+        run: |
+          set -o pipefail
+          xcodebuild test -project LxTerm.xcodeproj -scheme LxTerm -configuration Debug \
+            -destination "platform=iOS Simulator,id=$TEST_UDID" -derivedDataPath build/dd \
+            -only-testing:TerminalUITests -parallel-testing-enabled NO -resultBundlePath build/TerminalTests.xcresult \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee ui-test.log
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: terminal-test-results
+          path: |
+            build/TerminalTests.xcresult
+            ui-test.log
+            terminal-test.log
       - name: Run and take screenshots
+        if: ${{ !inputs.device_ipa }}
         run: |
           set -eu
           UDID=$(bash scripts/sim-device.sh "iPhone 17 Pro")
@@ -92,5 +138,16 @@ jobs:
           echo "== second tab"; cat "$C/Documents/accel-2.log" | sed "s/\x1b\[[0-9;?]*[a-zA-Z]//g" | tail -n 30 || true; tail -n 2 "$C/Documents/accel.log"
           cat shots/lxterm.trace* | grep -E "stopped|not impl|exec|\[unix\]|\[tty\]|\[proc\]|ended|= -(22|38|95|9|14|13|1)$" | grep -v "^\[sched" | head -n 120 || true
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && !inputs.device_ipa
         with: { name: simulator, path: shots }
+
+  device:
+    permissions:
+      contents: read
+      actions: read
+    if: inputs.device_ipa
+    needs: simulator
+    uses: ./.github/workflows/device-ipa.yml
+    with:
+      tested_run: ${{ format('{0}', github.run_id) }}
+      runner: ${{ inputs.runner }}

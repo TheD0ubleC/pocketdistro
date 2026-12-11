@@ -365,11 +365,13 @@ struct TerminalHost: UIViewRepresentable {
 /// The division (fold) of an iPhone Duo in this geometry's coordinates, if any; from the
 /// system, never assumed to be the middle.
 func foldFrame(_ proxy: GeometryProxy) -> CGRect? {
+    #if compiler(>=6.4)  // Xcode 26 SDKs predate fold geometry.
     if #available(iOS 27.1, *) {
         if let d = proxy.reservedRegions(kind: .division, options: [.includeInactive]).first {
             return d.frame
         }
     }
+    #endif
     return nil
 }
 
