@@ -10,15 +10,15 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cc=${CC:-cc}
 core=$(sed -n 's/^CORE *:= //p' Makefile)
-make -s build/lxrun
+"$cc" -O2 -std=gnu11 -Icore -o "$tmp/profile" tools/lxrun.c $core -lm -lpthread
 "$cc" -O2 tools/aotgen.c -o "$tmp/aotgen"
 export LXRUN_QUIET=1
 
 # Profile the programs directly. The stripped binaries' .eh_frame gives
 # function boundaries without installing debug packages into the test root.
-LXRUN_PROF="$tmp/bash.prof" build/lxrun "$root" /bin/bash -c \
+LXRUN_PROF="$tmp/bash.prof" "$tmp/profile" "$root" /bin/bash -c \
     's=0; for ((i=0;i<30000;i++)); do ((s+=i)); done; echo "$s"'
-LXRUN_PROF="$tmp/python.prof" build/lxrun "$root" /usr/bin/python3 -B -c '
+LXRUN_PROF="$tmp/python.prof" "$tmp/profile" "$root" /usr/bin/python3 -B -c '
 import json, re
 s=0
 for i in range(300000): s+=i
