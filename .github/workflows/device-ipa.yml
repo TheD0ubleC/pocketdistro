@@ -38,7 +38,8 @@ jobs:
           gh api "$api/jobs?per_page=100" | jq -e '
             [.jobs[] | select(.name == "simulator") | .steps[] | select(.conclusion == "success") | .name] |
             (index("Test pinch zoom, keyboard focus, key bar and paste") != null and
-             index("Test pinch gestures, terminal editing, clipboard and Chinese settings") != null)'
+             index("Test two-finger zoom with the keyboard open") != null and
+             index("Test terminal editing, clipboard and Chinese settings") != null)'
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with: {ref: "${{ steps.tested.outputs.sha }}"}

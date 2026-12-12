@@ -50,7 +50,7 @@ jobs:
   simulator:
     needs: [roots, web]
     runs-on: ${{ inputs.runner || 'xcode-27' }}
-    timeout-minutes: 65
+    timeout-minutes: 85
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -84,23 +84,40 @@ jobs:
             -destination "platform=iOS Simulator,id=$TEST_UDID" -derivedDataPath build/dd \
             -only-testing:TerminalTests -parallel-testing-enabled NO \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee terminal-test.log
-      - name: Test pinch gestures, terminal editing, clipboard and Chinese settings
-        timeout-minutes: 25
+      - name: Test two-finger zoom with the keyboard open
+        timeout-minutes: 15
+        run: |
+          set -eo pipefail
+          xcodebuild test -project LxTerm.xcodeproj -scheme LxTerm -configuration Debug \
+            -destination "platform=iOS Simulator,id=$TEST_UDID" -derivedDataPath build/dd \
+            -only-testing:TerminalUITests/TerminalPinchUITests -parallel-testing-enabled NO \
+            -resultBundlePath build/PinchTests.xcresult -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 420 CODE_SIGNING_ALLOWED=NO 2>&1 | tee pinch-test.log
+          grep -E 'Test Case .*testOnePinchChangesSeveralSizesWithTheKeyboardOpen.*passed' pinch-test.log
+      - name: Test terminal editing, clipboard and Chinese settings
+        timeout-minutes: 40
         run: |
           set -o pipefail
           xcodebuild test -project LxTerm.xcodeproj -scheme LxTerm -configuration Debug \
             -destination "platform=iOS Simulator,id=$TEST_UDID" -derivedDataPath build/dd \
-            -only-testing:TerminalUITests -parallel-testing-enabled NO -resultBundlePath build/TerminalTests.xcresult \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
+            -only-testing:TerminalUITests -skip-testing:TerminalUITests/TerminalPinchUITests \
+            -parallel-testing-enabled NO -resultBundlePath build/TerminalTests.xcresult \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 420 \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee ui-test.log
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: terminal-test-results
           path: |
-            build/TerminalTests.xcresult
+            pinch-test.log
             ui-test.log
             terminal-test.log
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: terminal-xcresults
+          path: build/*.xcresult
+          retention-days: 3
       - name: Run and take screenshots
         if: ${{ !inputs.device_ipa }}
         run: |
