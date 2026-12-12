@@ -6,6 +6,19 @@ name: CI
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      unsigned_ipa:
+        description: Test Debian Bash and Python AOT and build an unsigned device IPA
+        type: boolean
+        default: false
+      root_run:
+        description: Optional run in this fork with a known Debian rootfs artifact
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -28,17 +41,25 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: inputs.unsigned_ipa && inputs.root_run != ''
+        with:
+          name: rootfs
+          run-id: ${{ inputs.root_run }}
+          github-token: ${{ github.token }}
       - uses: actions/cache@v4
+        if: inputs.root_run == ''
         id: cache
         with:
           path: rootfs-debian.tar.gz
           key: rootfs-${{ hashFiles('scripts/make-roots.sh', 'tests/linux/fetch-debian.sh') }}
-      - if: steps.cache.outputs.cache-hit != 'true'
+      - if: inputs.root_run == '' && steps.cache.outputs.cache-hit != 'true'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq clang bc > /dev/null && sh scripts/make-roots.sh
       - uses: actions/upload-artifact@v4
         with: { name: rootfs, path: rootfs-debian.tar.gz, retention-days: 3 }
 
   simulator:
+    if: ${{ !inputs.unsigned_ipa }}
     needs: [roots, web]
     runs-on: xcode-27
     timeout-minutes: 65
@@ -94,3 +115,93 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: simulator, path: shots }
+
+  aot:
+    if: inputs.unsigned_ipa
+    needs: roots
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: rootfs }
+      - name: Build, run and compare both executable translations
+        run: |
+          set -eo pipefail
+          mkdir "$RUNNER_TEMP/deb"
+          tar -xzf rootfs-debian.tar.gz -C "$RUNNER_TEMP/deb"
+          if command -v clang >/dev/null; then export CC=clang; fi
+          sh tests/linux/run_aot.sh "$RUNNER_TEMP/deb" aot 2>&1 | tee aot-tests.log
+          sha256sum rootfs-debian.tar.gz aot/*.c > aot.sha256
+      - uses: actions/upload-artifact@v4
+        with: { name: checked-aot, path: aot, if-no-files-found: error, retention-days: 7 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aot-results
+          path: |
+            aot-tests.log
+            aot.sha256
+          retention-days: 14
+
+  device:
+    if: inputs.unsigned_ipa
+    needs: [web, roots, aot]
+    runs-on: macos-26
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: rootfs }
+      - uses: actions/download-artifact@v4
+        with: { name: web, path: lxios/web }
+      - uses: actions/download-artifact@v4
+        with: { name: checked-aot, path: aot }
+      - uses: actions/download-artifact@v4
+        with: { name: aot-results }
+      - name: Check the root, tables and Metal compiler
+        run: |
+          shasum -a 256 -c aot.sha256
+          xcrun --sdk iphoneos metal --version || xcodebuild -downloadComponent MetalToolchain
+      - name: Build the unsigned arm64 Release app with AOT
+        run: |
+          set -euo pipefail
+          mkdir -p licenses
+          cp LICENSE NOTICE.md licenses/
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild -resolvePackageDependencies -project LxTerm.xcodeproj -scheme LxTerm -derivedDataPath build/dd
+          cp build/dd/SourcePackages/checkouts/SwiftTerm/LICENSE licenses/SwiftTerm-LICENSE.txt
+          xcodebuild build -project LxTerm.xcodeproj -scheme LxTerm -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/dd \
+            -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+            GCC_PREPROCESSOR_DEFINITIONS='$(inherited) AOI_AOT=1' > device.log 2>&1 \
+            || { grep -E 'error:' device.log | head -n 60 || true; tail -n 80 device.log; exit 1; }
+      - name: Verify the linked tables, app, extension and package
+        run: |
+          set -euo pipefail
+          app=build/dd/Build/Products/Release-iphoneos/LxTerm.app
+          cmp rootfs-debian.tar.gz "$app/rootfs-debian.tar.gz"
+          test -s "$app/web/lxweb.wasm"
+          for lang in zh-Hans zh-Hant; do
+            test -s "$app/$lang.lproj/Localizable.strings"
+            test -s "$app/$lang.lproj/InfoPlist.strings"
+          done
+          lipo "$app/LxTerm" -verify_arch arm64
+          lipo "$app/PlugIns/LxTermFiles.appex/LxTermFiles" -verify_arch arm64
+          strings -a "$app/LxTerm" > binary-strings.txt
+          grep -Fx deb_bash binary-strings.txt
+          grep -Fx deb_python binary-strings.txt
+          test ! -e "$app/embedded.mobileprovision"
+          test ! -e "$app/_CodeSignature"
+          mkdir -p build/Payload
+          ditto "$app" build/Payload/LxTerm.app
+          (cd build && ditto -c -k --keepParent Payload PocketDistro-AOT-unsigned.ipa)
+          unzip -tq build/PocketDistro-AOT-unsigned.ipa
+          shasum -a 256 build/PocketDistro-AOT-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PocketDistro-AOT-unsigned
+          path: build/PocketDistro-AOT-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
