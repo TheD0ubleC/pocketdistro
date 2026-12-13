@@ -147,7 +147,7 @@ jobs:
   device:
     if: inputs.unsigned_ipa
     needs: [web, roots, aot]
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
@@ -162,6 +162,7 @@ jobs:
       - name: Check the root, tables and Metal compiler
         run: |
           shasum -a 256 -c aot.sha256
+          xcodebuild -version
           xcrun --sdk iphoneos metal --version || xcodebuild -downloadComponent MetalToolchain
       - name: Build the unsigned arm64 Release app with AOT
         run: |
