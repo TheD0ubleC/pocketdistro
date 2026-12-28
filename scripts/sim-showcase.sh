@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Pictures and video of the Desktop for the App Store (lxios/LxTerm/Showcase.swift lays the scenes out).
+# Usage: sim-showcase.sh "<device name>" <out dir>
+set -euo pipefail
+OUT=$2; BUNDLE=com.heyobi.lxterm; mkdir -p "$OUT"
+DEV=$(bash scripts/sim-device.sh "$1")
+xcrun simctl boot "$DEV" || true; xcrun simctl bootstatus "$DEV" -b > /dev/null
+case "$1" in *iPad*)                                            # on its side: full-screen apps (a windowed one may not turn itself), and the device turned
+  xcrun simctl spawn "$DEV" defaults write com.apple.springboard SBChamoisWindowingEnabled -bool false || true
+  xcrun simctl shutdown "$DEV"; xcrun simctl boot "$DEV"; xcrun simctl bootstatus "$DEV" -b > /dev/null
+  open -a Simulator --args -CurrentDeviceUDID "$DEV" || true; sleep 15
+  TEST_RUNNER_TURN=1 perl -e 'alarm shift; exec @ARGV' 400 xcodebuild test-without-building -project LxTerm.xcodeproj -scheme LxTerm -destination "id=$DEV" \
+    -derivedDataPath build/dd -parallel-testing-enabled NO -only-testing:TerminalUITests/TurnTests CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error: -|Test Case|skipped" || echo "the device was not turned" ;;
+esac
+xcrun simctl status_bar "$DEV" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
+xcrun simctl install "$DEV" "$(find build/dd -name LxTerm.app -path '*iphonesimulator*' | head -n 1)"
+DATA=$(xcrun simctl get_app_container "$DEV" "$BUNDLE" data)
+mkdir -p "$DATA/Documents/showcase"; cp store/showcase/* "$DATA/Documents/showcase/"
+xcrun simctl launch "$DEV" "$BUNDLE" -desktop -emptydesk -showcase
+LAST=""; REC=""
+bounded() { perl -e 'alarm shift; exec @ARGV' "$@"; }          # (simctl can wait for ever on a busy Mac)
+for i in $(seq 1 5400); do
+  NAME=$(cat "$DATA/Documents/shots/ready" 2>/dev/null || true)
+  if [ -n "$NAME" ] && [ "$NAME" != "$LAST" ]; then
+    LAST=$NAME; echo "$NAME after $((i / 2)) s"
+    case "$NAME" in
+      # The scene goes on once frames are really being taken: an interrupt sent before that is lost
+      # and the recorder never ends (the iPad waited 47 minutes there).
+      video-start)
+        xcrun simctl io "$DEV" recordVideo --codec h264 --force "$OUT/video.mov" > rec.log 2>&1 & REC=$!
+        for t in $(seq 1 180); do grep -q "Recording started" rec.log && break; sleep 0.5; done
+        cat rec.log; sleep 1 ;;
+      video-stop)
+        for t in $(seq 1 60); do
+          kill -0 "$REC" 2>/dev/null || break
+          [ $((t % 10)) = 1 ] && kill -INT "$REC" 2>/dev/null
+          sleep 1
+        done
+        kill -9 "$REC" 2>/dev/null && echo "the recorder did not stop"
+        wait "$REC" || true; ls -l "$OUT" ;;
+      done) break ;;
+      *) bounded 180 xcrun simctl io "$DEV" screenshot "$OUT/$NAME.png" || echo "no picture of $NAME" ;;
+    esac
+    printf '%s' "$NAME" > "$DATA/Documents/shots/next"
+  fi
+  sleep 0.5
+done
+cat "$DATA/Documents/shots/tour.log" || true
+bounded 60 xcrun simctl shutdown "$DEV" || true
+[ "$LAST" = done ]

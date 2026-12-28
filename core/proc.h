@@ -43,7 +43,11 @@ struct aoi_proc_fd {
     int tclock;                     /* AOI_FD_TIMERFD: its clock (0 realtime, else monotonic) */
     int evid;                       /* AOI_FD_EVENTFD: its counter in aoi_proc.ev (0: f->count, unshared) */
     int cloexec;                    /* FD_CLOEXEC as the guest set it: not passed to a child's execve */
+    unsigned fifo;                  /* a FIFO opened for reading before any writer: 1 + the writers seen then */
+    int64_t rcvto, sndto;           /* AOI_FD_INET: SO_RCVTIMEO, SO_SNDTIMEO in ns (0: none) */
 };
+
+#define AOI_WAIT_FDS 24             /* host fds one thread's wait is watched on (more: it looks again by the clock) */
 
 enum { AOI_FD_FILE = 0, AOI_FD_SOCKET, AOI_FD_LOGD, AOI_FD_UFFD, AOI_FD_PIPE, AOI_FD_BINDER,
        AOI_FD_EVENTFD, AOI_FD_EPOLL,
@@ -57,7 +61,9 @@ enum { AOI_FD_FILE = 0, AOI_FD_SOCKET, AOI_FD_LOGD, AOI_FD_UFFD, AOI_FD_PIPE, AO
        AOI_FD_SIGNALFD };           /* Linux mode: signalfd (its mask in count) */
 
 /* An epoll instance: level-triggered interest entries {fd, events, data}. */
-struct aoi_epoll { int refs, n, cap; struct { int fd; uint32_t events; uint64_t data; } *e; };
+/* An epoll interest list. EPOLLET entries keep what they last reported (last) and the
+ * process's io_seq then: reported again only on a new edge or after the process did I/O. */
+struct aoi_epoll { int refs, n, cap; struct { int fd; uint32_t events; uint64_t data; uint32_t last; uint64_t seq; } *e; };
 
 /* A file mapping, kept to name code addresses in diagnostics. */
 struct aoi_proc_map { uint64_t start, len, off; char path[160]; };
@@ -86,6 +92,10 @@ struct aoi_thread {
     char comm[16];                  /* prctl PR_SET_NAME (pthread_setname_np); "" until named */
     uint64_t susp_old;              /* rt_sigsuspend: the mask a handler's frame restores */
     int susp;                       /* ... and whether the next delivered frame takes it */
+    uint64_t io_done;               /* a blocking write (or MSG_WAITALL) being retried: bytes moved so far */
+    int64_t w_until;                /* a retried wait: a timerfd in it is due then (0: none) */
+    int wl, nw, hot;                /* it waits for host fds only: w[0..nw); woken by them for nothing, times */
+    struct { int host; short ev; } w[AOI_WAIT_FDS];
 };
 
 /* An eventfd's counter, shared by every fd for it (dup, SCM_RIGHTS), as Linux's is. */
@@ -155,11 +165,18 @@ struct aoi_proc {
     int next_pair;                  /* pair ids of host pipes and socket pairs */
     /* writable MAP_SHARED file mappings: their pages go back to the file (a dup of
      * the host fd) on msync, munmap and exit; the guest's view is a copy */
-    struct { uint64_t addr, len, off; int fd; } shm[32];
+    struct { uint64_t addr, len, off; int fd; } shm[256];
     int nshm;
+    /* every MAP_SHARED file mapping (any protection): a write(2) to the file reaches the pages
+     * of it that are copies (not the file's own host pages), as Linux's page cache would (bbolt) */
+    struct { uint64_t addr, len, off, dev, ino; } fview[256];
+    int nfview;
+    uint64_t io_seq;                /* syscalls other than clocks, waits and futexes (EPOLLET) */
     volatile int stop_request;      /* set from another host thread: aoi_proc_run returns AOI_RUN */
     int one_resched;                /* one-thread build: its last turn ended with every thread waiting */
     unsigned wake_seen;             /* the aoi_wake_seq this process last saw */
+    int self_wake;                  /* one of its threads wrote to a pipe or an eventfd: those that wait look again */
+    uint64_t boost[2];              /* threads keys just woke: they run first (typing stays quick under load) */
     uint32_t uid;                   /* getuid & co. and every file's owner: an app's (10100), or root */
     volatile int pause_request;     /* set from another host thread: it waits between time slices */
     char snap_path[AOI_PATH];       /* if set: where the guest's open("/dev/aoi_snapshot") saves a snapshot */
@@ -222,6 +239,12 @@ void aoi_proc_linux(struct aoi_proc *p, const char *cwd);
 /* Every process: the guest directory `guest` (e.g. /root/Files) is the host directory `host`
  * (e.g. the app's folder shared with the Files app), not the one inside the root. */
 void aoi_proc_bind(const char *guest, const char *host);
+/* The same for a folder the user linked, as a disk of its own (moving in or out copies, the
+ * mount point stays); ro: nothing in it can be changed. host NULL: no longer. 0, or -1. */
+int aoi_proc_mount(const char *guest, const char *host, int ro);
+#define AOI_PROC_BINDS 32
+/* Their mount points, as empty directories in a root (so that ls shows them). */
+void aoi_proc_mount_points(const char *root);
 /* Linux mode: a new top-level process (after aoi_proc_exec + aoi_proc_linux) runs beside the
  * others, on its own thread or, in one-thread builds, taking turns; it frees itself when it
  * ends. 0, or -1. (Another session in the same address-space registry: a terminal tab.) */
@@ -244,6 +267,9 @@ void aoi_proc_linux_resume(struct aoi_proc *p);
 /* Linux mode: live child processes; SIGs to a whole session; the name of a group's leader. */
 int aoi_proc_children(struct aoi_proc *p);
 int aoi_proc_kill_session(int sid, int sig);
+int aoi_proc_tag(struct aoi_proc *p);              /* marks it and all it will start; */
+int aoi_proc_kill_tag(int tag, int sig);           /* and a signal to all of them */
+int aoi_proc_cwd_of_pgrp(int pgrp, char *out, size_t n);
 int aoi_proc_name_of_pgrp(int pgrp, char *out, size_t n);
 /* The program that last started listening on TCP `port` (0), or -1 if none was noted. */
 int aoi_proc_listener_name(int port, char *out, size_t n);

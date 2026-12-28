@@ -72,8 +72,9 @@ static void zyg_saved(struct aoi_proc *p, const char *snap);   /* (fast start, b
 #define PAGE        AOI_VM_PAGE
 #define GUEST_PID   1000
 #define PID(p)      ((p)->pid ? (p)->pid : GUEST_PID)
-#define AOI_ARGS    4096                        /* argv / envp entries an execve takes */
+#define AOI_ARGS    131072                       /* argv / envp entries an execve takes */
 
+static int64_t now_ns(void);
 static int lx_newpid(void);                     /* Linux mode: processes (see lx_fork) */
 static int lx_take(struct aoi_proc *p);
 static void lx_unregister(struct aoi_proc *p);
@@ -85,6 +86,7 @@ static char lx_procdir[AOI_PATH];               /* Linux mode: the host tree beh
 static int64_t lx_boot_ns;                       /* Linux mode: when the first process started */
 static void lx_proc_refresh(void);
 static void lx_piddir(const char *base, const char *name);
+static uint16_t lx_tag[65536];                   /* (aoi_proc_tag) */
 static pthread_mutex_t lx_proc_mu;                /* (defined with its initializer below) */
 static int lx_proc_file(struct aoi_proc *p, const char *g, FILE *t);
 static int lx_proc_link(struct aoi_proc *p, const char *g, char *out, size_t n);
@@ -92,6 +94,7 @@ static int lx_proc_link(struct aoi_proc *p, const char *g, char *out, size_t n);
 /* A vfork()ed child running in its parent until its execve (see vfork_start). */
 struct aoi_vfork {
     int thread, pid;
+    int ctty;                                   /* the parent's terminal: the child may take another before its execve */
     int pgid;                                   /* Linux mode: the child's setpgid before its execve */
     int sid;                                    /* and its setsid (subprocess's start_new_session) */
     uint64_t sigact[65][4];                     /* the parent's handlers: the child's changes are its own */
@@ -140,7 +143,7 @@ static int lx_errno(int e)
     case ENETUNREACH: return L_ENETUNREACH; case ECONNABORTED: return L_ECONNABORTED;
     case ECONNRESET: return L_ECONNRESET; case ENOBUFS: return L_ENOBUFS; case EISCONN: return L_EISCONN;
     case EHOSTUNREACH: return L_EHOSTUNREACH; case EALREADY: return L_EALREADY;
-    case EINPROGRESS: return L_EINPROGRESS; case ENOTSUP: return L_ENOTSUP;
+    case ENXIO: return 6; case EINPROGRESS: return L_EINPROGRESS; case ENOTSUP: return L_ENOTSUP;
 #ifdef ENOATTR
     case ENOATTR: return L_ENODATA;
 #endif
@@ -286,21 +289,75 @@ static int join(char *dst, size_t n, const char *a, const char *b)
     return 1;
 }
 
-/* One guest directory backed by a host directory outside the root (aoi_proc_bind). */
-static char bind_g[AOI_PATH], bind_h[AOI_PATH];
-static size_t bind_gl;
+/* Guest directories backed by host directories outside the root (aoi_proc_bind, aoi_proc_mount).
+ * The table is never changed in place: processes read it without a lock while the app links or
+ * unlinks a folder, so a new one takes its place and the old one stays (a few KB, rarely). */
+struct bind { char *g, *h; size_t gl; int ro, own; };          /* own: a file system of its own (rename: EXDEV) */
+struct binds { int n; struct bind b[AOI_PROC_BINDS]; };
+static struct binds *binds_now;
+static pthread_mutex_t binds_mu = PTHREAD_MUTEX_INITIALIZER;
 
-void aoi_proc_bind(const char *guest, const char *host)
+static int bind_set(const char *guest, const char *host, int ro, int own)
 {
-    snprintf(bind_g, sizeof bind_g, "%s", guest ? guest : "");
-    snprintf(bind_h, sizeof bind_h, "%s", host ? host : "");
-    bind_gl = guest && host && *host ? strlen(bind_g) : 0;
+    struct binds *o, *t = calloc(1, sizeof *t);
+    int i, rc = -1;
+    if (!t) return -1;
+    pthread_mutex_lock(&binds_mu);
+    o = binds_now;
+    for (i = 0; o && i < o->n; i++)
+        if (strcmp(o->b[i].g, guest)) t->b[t->n++] = o->b[i];
+    if (!host || !*host) rc = 0;
+    else if (t->n < AOI_PROC_BINDS && strlen(guest) < AOI_PATH && strlen(host) < AOI_PATH) {
+        struct bind *b = &t->b[t->n];
+        b->g = strdup(guest); b->h = strdup(host);
+        if (b->g && b->h) { b->gl = strlen(guest); b->ro = ro; b->own = own; t->n++; rc = 0; }
+    }
+    if (!rc) __atomic_store_n(&binds_now, t, __ATOMIC_RELEASE);
+    else free(t);
+    pthread_mutex_unlock(&binds_mu);
+    return rc;
+}
+
+void aoi_proc_bind(const char *guest, const char *host) { if (guest) bind_set(guest, host, 0, 0); }
+int aoi_proc_mount(const char *guest, const char *host, int ro) { return bind_set(guest, host, ro, 1); }
+
+void aoi_proc_mount_points(const char *root)
+{
+    const struct binds *t = __atomic_load_n(&binds_now, __ATOMIC_ACQUIRE);
+    char d[AOI_PATH * 2], *s;
+    int i;
+    for (i = 0; t && i < t->n; i++) {
+        size_t rl = strlen(root);
+        if (!t->b[i].own || rl + t->b[i].gl >= sizeof d) continue;
+        snprintf(d, sizeof d, "%s%s", root, t->b[i].g);
+        for (s = d + rl + 1; (s = strchr(s, '/')); s++) { *s = 0; mkdir(d, 0755); *s = '/'; }
+        mkdir(d, 0755);
+    }
+}
+
+/* The one a guest path is in (NULL: the root's own files). */
+static const struct bind *bind_of(const char *guest)
+{
+    const struct binds *t = __atomic_load_n(&binds_now, __ATOMIC_ACQUIRE);
+    int i;
+    for (i = 0; t && i < t->n; i++)
+        if (!strncmp(guest, t->b[i].g, t->b[i].gl) && (!guest[t->b[i].gl] || guest[t->b[i].gl] == '/')) return &t->b[i];
+    return NULL;
+}
+
+static int bind_ro(const char *g) { const struct bind *b = bind_of(g); return b && b->ro; }
+static int bind_top(const char *g) { const struct bind *b = bind_of(g); return b && !g[b->gl]; }   /* the mount point itself */
+static int bind_apart(const char *g, const char *g2)
+{
+    const struct bind *a = bind_of(g), *b = bind_of(g2);
+    return a != b && ((a && a->own) || (b && b->own));
 }
 
 static void host_path(struct aoi_proc *p, const char *guest, char *out)
 {
-    if (bind_gl && !strncmp(guest, bind_g, bind_gl) && (!guest[bind_gl] || guest[bind_gl] == '/')) {
-        if (!join(out, AOI_PATH, bind_h, guest + bind_gl)) out[0] = 0;
+    const struct bind *b = bind_of(guest);
+    if (b) {
+        if (!join(out, AOI_PATH, b->h, guest + b->gl)) out[0] = 0;
         return;
     }
     if (p->data[0] && !strncmp(guest, "/data", 5) && (!guest[5] || guest[5] == '/')) {
@@ -461,10 +518,22 @@ static int fd_new(struct aoi_proc *p, int host, const char *path, int min)
             p->fd[i].used = 1; p->fd[i].host = host; p->fd[i].dir = NULL; p->fd[i].kind = AOI_FD_FILE;
             p->fd[i].nonblock = 0; p->fd[i].count = 0; p->fd[i].sem = 0; p->fd[i].ep = NULL;
             p->fd[i].pair = p->fd[i].end = p->fd[i].ptype = p->fd[i].seals = p->fd[i].pipesz = p->fd[i].evid = p->fd[i].cloexec = 0;
+            p->fd[i].fifo = 0; p->fd[i].rcvto = p->fd[i].sndto = 0;
             if (p->fd[i].path != path) join(p->fd[i].path, AOI_PATH, "", path);
             return i;
         }
     return -1;
+}
+
+/* How many times a FIFO was opened for writing (add: once more). A reader that came first sees
+ * "end of file" from the host until then, where Linux's open or read waits. Files share the
+ * counters by inode: another FIFO's writer at worst ends a wait early, as before. */
+static unsigned fifo_writers(int host, int add)
+{
+    static unsigned n[256];
+    struct stat st;
+    if (fstat(host, &st)) return 0;
+    return add ? __atomic_add_fetch(&n[st.st_ino & 255], 1, __ATOMIC_SEQ_CST) : __atomic_load_n(&n[st.st_ino & 255], __ATOMIC_SEQ_CST);
 }
 
 /* An eventfd's counter: shared by its fds (aoi_proc.ev), or the fd's own. */
@@ -574,6 +643,16 @@ static uint32_t owner(const struct aoi_proc *p, const char *g)
     return 0;
 }
 
+/* A bound AF_UNIX name is an empty file with this mode, one no program gives a file. Ordinary bits
+ * only: an iPhone refuses set-group-ID, the mark until 1.1.0 (140) - there a name was a plain file,
+ * LibreOffice did not clear away the one an ended app had left, and never opened again. */
+#define SOCK_MODE 0613
+static int is_sock(const struct stat *st)
+{
+    mode_t m = st->st_mode & 07777;
+    return S_ISREG(st->st_mode) && !st->st_size && (m == SOCK_MODE || m == 02600);
+}
+
 static void lx_stat(const struct stat *st, uint8_t *o, uint32_t uid)
 {
     uint64_t v;
@@ -583,8 +662,7 @@ static void lx_stat(const struct stat *st, uint8_t *o, uint32_t uid)
     v = (uint64_t)st->st_dev; memcpy(o + 0, &v, 8);
     v = (uint64_t)st->st_ino; memcpy(o + 8, &v, 8);
     w = (uint32_t)st->st_mode;
-    if (S_ISREG(st->st_mode) && (st->st_mode & 07777) == 02600 && !st->st_size)   /* a bound AF_UNIX name (bind): */
-        w = 0140755;                                               /* a socket, as Linux shows it (asyncio, test -S) */
+    if (is_sock(st)) w = 0140755;                                  /* a socket, as Linux shows it (asyncio, test -S) */
     memcpy(o + 16, &w, 4);
     w = (uint32_t)st->st_nlink; memcpy(o + 20, &w, 4);
     w = uid; memcpy(o + 24, &w, 4); memcpy(o + 28, &w, 4);     /* uid, gid: the process's (its files) */
@@ -669,7 +747,7 @@ static const char *load_elf(struct aoi_proc *p, const char *guest, struct loaded
     memset(L, 0, sizeof *L);
     if ((rc = resolve(p, "/", guest, 1, g))) return "cannot resolve program path";
     host_path(p, g, hp);
-    if ((fd = open(hp, O_RDONLY | O_CLOEXEC)) < 0) return "cannot read program";
+    if ((fd = open(hp, O_RDONLY | O_CLOEXEC)) < 0) return errno == ENOENT ? "no such program" : "cannot read program";
     if (fstat(fd, &fst) || pread(fd, hdr, 64, 0) != 64) { close(fd); return "cannot read program"; }
     size = (uint64_t)fst.st_size;
     if (memcmp(hdr, "\177ELF\2\1", 6) || u16(hdr + 18) != 183) { close(fd); return "not an ELF64 AArch64 file"; }
@@ -763,12 +841,12 @@ enum { AT_NULL = 0, AT_PHDR = 3, AT_PHENT = 4, AT_PHNUM = 5, AT_PAGESZ = 6, AT_B
 
 uint64_t aoi_proc_syscall(struct aoi_cpu *c);
 
-const char *aoi_proc_exec(struct aoi_proc *p, const char *root, const char *path,
-                          int argc, const char *const *argv, const char *const *envp)
+static const char *proc_exec(struct aoi_proc *p, const char *root, const char *path, int argc,
+                             const char *const *argv, const char *const *envp, uint64_t *argp, uint64_t *envp_a, uint64_t *words)
 {
     struct loaded prog, interp;
     const char *e;
-    uint64_t sp, argp[AOI_ARGS], envp_a[AOI_ARGS], execfn, platform, rnd, *v, words[2 * AOI_ARGS + 64];
+    uint64_t sp, execfn, platform, rnd, *v;
     int envc = 0, i, n = 0;
     uint8_t random16[16];
 
@@ -780,6 +858,13 @@ const char *aoi_proc_exec(struct aoi_proc *p, const char *root, const char *path
     p->vm.hint = HIGH_START;
     p->mem.vm = &p->vm;
     for (i = 0; i < 3; i++) { p->fd[i].used = 1; p->fd[i].host = i; snprintf(p->fd[i].path, AOI_PATH, "/dev/tty"); }
+    {                                                              /* stdin a pipe or socket from the host (tools/lxrun under */
+        struct stat hs;                                            /* a script): non-blocking underneath like the guest's own, */
+        if (!fstat(0, &hs) && (S_ISFIFO(hs.st_mode) || S_ISSOCK(hs.st_mode))) {   /* so an empty read waits in its thread, */
+            p->fd[0].kind = AOI_FD_PIPE;                           /* not the whole process (its host stdout and stderr */
+            fcntl(0, F_SETFL, fcntl(0, F_GETFL) | O_NONBLOCK);     /* stay as they are) */
+        }
+    }
 
     if (argc >= AOI_ARGS) return "too many arguments";
     while (envp && envp[envc]) envc++;
@@ -852,6 +937,17 @@ const char *aoi_proc_exec(struct aoi_proc *p, const char *root, const char *path
     p->cpu.syscall = aoi_proc_syscall;
     p->cpu.host_ctx = p;
     return NULL;
+}
+
+const char *aoi_proc_exec(struct aoi_proc *p, const char *root, const char *path,
+                          int argc, const char *const *argv, const char *const *envp)
+{
+    uint64_t *m = malloc((4 * (size_t)AOI_ARGS + 64) * sizeof *m); /* (used as far as the arguments go) */
+    const char *e;
+    if (!m) { memset(p, 0, sizeof *p); return "out of memory"; }
+    e = proc_exec(p, root, path, argc, argv, envp, m, m + AOI_ARGS, m + 2 * (size_t)AOI_ARGS);
+    free(m);
+    return e;
 }
 
 /* ---------- POSIX record locks (fcntl F_GETLK, F_SETLK, F_SETLKW) between guest processes ----------
@@ -986,7 +1082,8 @@ static void children_free(struct aoi_proc *p);
 
 void aoi_proc_free(struct aoi_proc *p)
 {
-    int i;
+    struct aoi_tty *ptm[32];
+    int i, nptm = 0, m;
     if (p->linux_mode) lx_unregister(p);                           /* no more signals from other processes */
     if (p->linux_mode) rl_release(PID(p), NULL);                   /* its record locks */
     if (lx_nfw) futex_forget(p);                                   /* its shared-futex waits */
@@ -996,8 +1093,11 @@ void aoi_proc_free(struct aoi_proc *p)
     shm_sync(p, 0, ~0ULL >> 1, 1);                                 /* shared file mappings reach their files */
     for (i = 3; i < AOI_PROC_FDS; i++)
         if (p->fd[i].used) {
-            if (p->fd[i].dir) closedir(p->fd[i].dir); close(p->fd[i].host);
+            if (p->fd[i].kind == AOI_FD_PTM && nptm < 32 && (ptm[nptm] = aoi_tty_of_host(p->fd[i].host, &m))) nptm++;
+            if (p->fd[i].dir) closedir(p->fd[i].dir);
+            close(p->fd[i].host);
         }
+    for (i = 0; i < nptm; i++) aoi_tty_master_closed(ptm[i]);
     aoi_vm_free(&p->vm);
 }
 
@@ -1036,6 +1136,11 @@ static int sig_deliver(struct aoi_proc *p, int sig, const uint8_t *info, uint64_
     static _Thread_local uint8_t f[SF_SIZE];
     int on_alt = t->altstack[2] && sp >= t->altstack[0] && sp < t->altstack[0] + t->altstack[2], i;
 
+    if (t->io_done) {                                              /* woken in the middle of a blocking write: that much is */
+        c->pc += 4;                                                /* its result (run again after the handler, it would */
+        c->x[0] = t->io_done;                                      /* send the beginning twice) */
+        t->io_done = 0; t->poll_deadline = 0;
+    }
     if ((act[1] & SA_ONSTACK_) && !(t->altstack[1] & 2) && t->altstack[2] && !on_alt) {
         sp = t->altstack[0] + t->altstack[2];
         on_alt = 1;
@@ -1152,19 +1257,68 @@ static int sig_send(struct aoi_proc *p, int i, int sig)
     if ((t->state == AOI_T_FUTEX || t->state == AOI_T_SLEEP) && !(t->sigmask & SIGBIT(sig))) {
         uint64_t eintr = (uint64_t)-(int64_t)L_EINTR;
         struct aoi_cpu *tc = i == p->cur ? &p->cpu : &t->cpu;
+        int was_sleep = t->state == AOI_T_SLEEP;
         t->state = AOI_T_RUN;
         if (t->restart) {                                      /* a blocked call: reruns after the handler */
             uint64_t n = tc->x[8];                                 /* with SA_RESTART, and not one Linux never */
             t->restart = 0;                                        /* restarts (poll, select, epoll, sleeps) */
-            if (p->linux_mode && (!(p->sigact[sig][1] & 0x10000000) || n == 72 || n == 73 || n == 22 || n == 441 ||
-                                  n == 101 || n == 115 || n == 137)) {
+            if (t->io_done) {                                      /* part of a write went out: that much is its result */
+                tc->pc += 4;
+                tc->x[0] = t->io_done;
+                t->io_done = 0;
+                t->poll_deadline = 0;
+            } else if (p->linux_mode && (!(p->sigact[sig][1] & 0x10000000) || n == 72 || n == 73 || n == 22 || n == 441 ||
+                                  n == 101 || n == 115 || n == 133 || n == 137)) {
                 tc->pc += 4;
                 tc->x[0] = eintr;
                 t->poll_deadline = 0;
             }
-        } else tc->x[0] = eintr;
+        } else {
+            uint64_t rem = tc->x[8] == 101 ? tc->x[1] : tc->x[8] == 115 && !(tc->x[1] & 1) ? tc->x[3] : 0;
+            if (was_sleep && rem) {                                /* nanosleep: what was left of it */
+                int64_t left = t->deadline - now_ns(), ts[2];
+                if (left < 0) left = 0;
+                ts[0] = left / 1000000000; ts[1] = left % 1000000000;
+                put(p, rem, ts, 16);
+            }
+            tc->x[0] = eintr;
+        }
     }
     return 1;
+}
+
+/* Signals of the running thread that the mask m lets through, those it ignores dropped. */
+static uint64_t lets_through(struct aoi_proc *p, uint64_t m)
+{
+    struct aoi_thread *t = &p->th[p->cur];
+    uint64_t s = t->pending & ~m, x;
+    for (x = s; x; x &= x - 1) {
+        int sig = __builtin_ctzll(x) + 1;
+        if (p->sigact[sig][0] == 1 || (p->sigact[sig][0] == 0 && default_ignored(sig))) {
+            t->pending &= ~SIGBIT(sig);
+            s &= ~SIGBIT(sig);
+        }
+    }
+    return s;
+}
+
+/* pselect6, ppoll, epoll_pwait with a signal mask, when they are about to wait (r: their result):
+ * a signal that mask lets through ends the wait with EINTR and its handler runs, then the old
+ * mask comes back, as rt_sigsuspend (make's job server, sshd wait for SIGCHLD so). */
+static uint64_t masked_wait(struct aoi_proc *p, uint64_t maskp, uint64_t r)
+{
+    struct aoi_thread *t = &p->th[p->cur];
+    uint64_t m;
+    if (p->cpu.stop != AOI_STOP_RESTART || !maskp || !get(p, maskp, &m, 8)) return r;
+    m &= ~UNBLOCKABLE;
+    if (!lets_through(p, m)) return r;
+    t->state = AOI_T_RUN;
+    t->restart = 0;
+    t->deadline = 0;
+    if (!t->susp) { t->susp_old = t->sigmask; t->susp = 1; }
+    t->sigmask = m;
+    p->cpu.stop = AOI_STOP_YIELD;
+    return err(L_EINTR);
 }
 
 /* A CPU fault becomes SIGSEGV (or, on a userfaultfd-watched missing page, SIGBUS)
@@ -1176,15 +1330,16 @@ static int sig_send(struct aoi_proc *p, int i, int sig)
 static int sig_undef(struct aoi_proc *p)
 {
     uint8_t info[128];
-    uint64_t h = p->sigact[4][0];
+    int brk = (p->cpu.fault_insn & 0xffe0001fu) == 0xd4200000u, sig = brk ? 5 : 4;   /* brk: SIGTRAP */
+    uint64_t h = p->sigact[sig][0];
     if (h == 0 || h == 1) return 0;                                /* no handler: stop and report */
     memset(info, 0, sizeof info);
-    put32(info, 0, 4);
-    put32(info, 8, 1);                                             /* ILL_ILLOPC */
+    put32(info, 0, (uint32_t)sig);
+    put32(info, 8, 1);                                             /* ILL_ILLOPC, TRAP_BRKPT */
     put64(info, 16, p->cpu.pc);
-    p->th[p->cur].sigmask &= ~SIGBIT(4);                           /* a synchronous fault is never blocked */
-    if (p->trace) fprintf(p->trace, "[proc] SIGILL at %#llx insn %#x\n", (unsigned long long)p->cpu.pc, p->cpu.fault_insn);
-    if (!sig_deliver(p, 4, info, p->cpu.pc)) return 0;
+    p->th[p->cur].sigmask &= ~SIGBIT(sig);                          /* a synchronous fault is never blocked */
+    if (p->trace) fprintf(p->trace, "[proc] SIGILL or SIGTRAP at %#llx insn %#x\n", (unsigned long long)p->cpu.pc, p->cpu.fault_insn);
+    if (!sig_deliver(p, sig, info, p->cpu.pc)) return 0;
     p->cpu.stop = AOI_RUN;
     return 1;
 }
@@ -1327,9 +1482,114 @@ static uint64_t block_and_retry(struct aoi_proc *p, int64_t ns)
     p->th[p->cur].state = AOI_T_SLEEP;
     p->th[p->cur].deadline = now_ns() + ns;
     p->th[p->cur].restart = 1;
+    p->th[p->cur].wl = p->th[p->cur].nw = 0;
+    p->th[p->cur].w_until = 0;
     p->cpu.stop = AOI_STOP_RESTART;
     return 0;
 }
+
+/* After block_and_retry: what the running thread waits for, so that an idle process sleeps in the
+ * host's poll() until it happens (idle_wait) instead of looking every millisecond. wait_begin,
+ * then each fd; one that the host cannot watch (a terminal) leaves the wait to the clock. */
+static void wait_begin(struct aoi_proc *p) { p->th[p->cur].wl = p->linux_mode && !det(); }
+
+static void wait_fd(struct aoi_proc *p, struct aoi_proc_fd *f, uint32_t want)
+{
+    struct aoi_thread *t = &p->th[p->cur];
+    if (!t->wl || !f) return;
+    switch (f->kind) {
+    case AOI_FD_PIPE: case AOI_FD_INET: case AOI_FD_DNS: case AOI_FD_ULISTEN:
+        if (t->nw == AOI_WAIT_FDS) { t->wl = 0; break; }
+        t->w[t->nw].host = f->host;
+        t->w[t->nw++].ev = (short)((want & 1 ? POLLIN : 0) | (want & 4 ? POLLOUT : 0));   /* EP_IN, EP_OUT */
+        break;
+    case AOI_FD_TIMERFD:
+        if (f->tnext && (!t->w_until || f->tnext < t->w_until)) t->w_until = f->tnext;
+        break;
+    case AOI_FD_EVENTFD: case AOI_FD_SIGNALFD: break;              /* (only this process changes them; lx_take) */
+    case AOI_FD_EPOLL: {                                           /* a set inside another: what it waits for */
+        static _Thread_local int depth;
+        int k;
+        if (depth > 4) { t->wl = 0; break; }
+        depth++;
+        for (k = 0; f->ep && k < f->ep->n; k++) {
+            struct aoi_proc_fd *g = fd_get(p, (uint64_t)f->ep->e[k].fd);
+            if (f->ep->e[k].events && !(g && g->kind == AOI_FD_FILE)) wait_fd(p, g, f->ep->e[k].events);
+        }
+        depth--;
+        break; }
+    default: t->wl = 0;
+    }
+}
+
+/* A blocking call on f that would wait for it (want: 1 to read, 4 to write): sleeps and runs
+ * again; EAGAIN once the socket's SO_RCVTIMEO or SO_SNDTIMEO is over. */
+static uint64_t io_block(struct aoi_proc *p, struct aoi_proc_fd *f, uint32_t want)
+{
+    struct aoi_thread *t = &p->th[p->cur];
+    int64_t to = f->kind != AOI_FD_INET ? 0 : want & 4 ? f->sndto : f->rcvto;
+    if (to) {
+        if (!t->poll_deadline) t->poll_deadline = now_ns() + to;
+        else if (now_ns() >= t->poll_deadline) { t->poll_deadline = 0; return err(L_EAGAIN); }
+    }
+    block_and_retry(p, 1000000);
+    wait_begin(p);
+    wait_fd(p, f, want);
+    return 0;
+}
+
+/* The result r of one try of a blocking transfer of `want` bytes on f, of which the thread's
+ * io_done went before: all of it, or it waits and goes on (Linux writes everything a blocking
+ * write was given; a program that does not look at the count lost the rest). */
+static uint64_t io_more(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t r, uint64_t want, uint64_t flags, uint32_t ev)
+{
+    struct aoi_thread *t = &p->th[p->cur];
+    uint64_t done = t->io_done;
+    if (!IS_ERR(r)) {
+        done += r;
+        if (r) t->hot = 0;                                         /* (it moves: the host's poll goes on waking it) */
+        if (done >= want || !p->linux_mode || f->nonblock || (flags & 0x40) || (!r && (ev & 1))) { t->io_done = 0; return done; }
+        t->io_done = done;
+    } else if (r != err(L_EAGAIN) || f->nonblock || (flags & 0x40)) {   /* MSG_DONTWAIT */
+        t->io_done = 0;
+        return done ? done : r;
+    }
+    r = io_block(p, f, ev);
+    if (r == err(L_EAGAIN) && done) { t->io_done = 0; return done; }
+    return r;
+}
+
+#ifndef AOI_ONE_THREAD
+/* Every thread waits: sleeps up to d ns, or until a host fd one of them waits for is ready. */
+static void idle_wait(struct aoi_proc *p, int64_t d)
+{
+    static _Thread_local struct pollfd pf[1024];
+    static _Thread_local unsigned char who[1024];
+    struct timespec ts;
+    int i, k, n = 0;
+    for (i = 0; i < AOI_PROC_THREADS; i++) {
+        struct aoi_thread *t = &p->th[i];
+        if (t->state != AOI_T_SLEEP || !t->restart || !t->wl || t->hot >= 4 || n + t->nw > 1024) continue;
+        for (k = 0; k < t->nw; k++) {
+            pf[n].fd = t->w[k].host; pf[n].events = t->w[k].ev; pf[n].revents = 0;
+            who[n++] = (unsigned char)i;
+        }
+    }
+    if (n && poll(pf, (nfds_t)n, (int)(d / 1000000)) > 0) {
+        for (k = 0; k < n; k++)
+            if (pf[k].revents) {
+                struct aoi_thread *t = &p->th[who[k]];
+                if (t->wl) t->hot++;                               /* (back to 0 when its call completes) */
+                t->wl = 0;
+                t->deadline = 1;
+            }
+        return;
+    }
+    if (n && d >= 1000000) return;
+    ts.tv_sec = d / 1000000000; ts.tv_nsec = d % 1000000000;
+    nanosleep(&ts, NULL);
+}
+#endif
 
 #define SLICE 100000                /* guest instructions per turn */
 
@@ -1375,6 +1635,15 @@ static int schedule(struct aoi_proc *p)
         if (p->wake_seen != aoi_wake_seq) {                        /* keys arrived: retried reads look again now */
             p->wake_seen = aoi_wake_seq;
             for (i = 0; i < AOI_PROC_THREADS; i++)
+                if (p->th[i].state == AOI_T_SLEEP && p->th[i].restart) {
+                    p->th[i].deadline = now;
+                    p->boost[i >> 6] |= 1ULL << (i & 63);
+                }
+        }
+        if (p->self_wake) {                                        /* (Tcl's event loop asks its notifier thread through
+             * a pipe and waits for it, at every turn: 2 ms each time, and Thonny's timers never let it catch up) */
+            p->self_wake = 0;
+            for (i = 0; i < AOI_PROC_THREADS; i++)
                 if (p->th[i].state == AOI_T_SLEEP && p->th[i].restart) p->th[i].deadline = now;
         }
         soonest = p->af ? aoi_af_next(p) : 0;
@@ -1389,10 +1658,25 @@ static int schedule(struct aoi_proc *p)
                 else t->cpu.x[0] = rv;
                 t->state = AOI_T_RUN;
             }
-            if ((t->state == AOI_T_FUTEX || t->state == AOI_T_SLEEP) && t->deadline &&
-                (!soonest || t->deadline < soonest)) soonest = t->deadline;
+            if ((t->state == AOI_T_FUTEX || t->state == AOI_T_SLEEP) && t->deadline) {
+                int64_t at = t->deadline;
+                if (t->state == AOI_T_SLEEP && t->restart && t->wl && t->hot < 4) {   /* (idle_wait watches it) */
+                    at = now + 10000000;
+                    if (t->poll_deadline && t->poll_deadline < at) at = t->poll_deadline;
+                    if (t->w_until && t->w_until < at) at = t->w_until;
+                }
+                if (!soonest || at < soonest) soonest = at;
+            }
         }
-        for (k = 1; k <= AOI_PROC_THREADS; k++) {
+        if (p->boost[0] | p->boost[1]) {                           /* a thread keys woke goes first (once) */
+            for (i = 0; i < AOI_PROC_THREADS && next < 0; i++) {
+                if (!(p->boost[i >> 6] & (1ULL << (i & 63)))) continue;
+                if (p->th[i].state == AOI_T_RUN && (!p->vf || i == p->vf->thread)) next = i;
+                if (p->th[i].state != AOI_T_SLEEP) p->boost[i >> 6] &= ~(1ULL << (i & 63));
+            }
+            if (next >= 0) p->boost[next >> 6] &= ~(1ULL << (next & 63));
+        }
+        for (k = 1; k <= AOI_PROC_THREADS && next < 0; k++) {
             i = (p->cur + k) % AOI_PROC_THREADS;
             if (p->vf && i != p->vf->thread) continue;             /* a vfork child runs alone */
             if (p->th[i].state == AOI_T_RUN) { next = i; break; }
@@ -1415,7 +1699,6 @@ static int schedule(struct aoi_proc *p)
             }
             if (d > 1000000) d = 1000000;                          /* the other processes' turns */
 #endif
-            struct timespec ts;
             if (p->trace) {
                 fprintf(p->trace, "[sched] idle %.3f ms:", (double)d / 1e6);
                 for (i = 0; i < AOI_PROC_THREADS; i++)
@@ -1424,9 +1707,12 @@ static int schedule(struct aoi_proc *p)
                                 p->th[i].deadline ? (p->th[i].deadline == soonest ? "*" : "t") : "");
                 fprintf(p->trace, "\n");
             }
-            ts.tv_sec = d / 1000000000; ts.tv_nsec = d % 1000000000;
             if (det()) det_skew += d > 0 ? d : 1; /* deterministic: skip real sleep, advance virtual clock */
-            else nanosleep(&ts, NULL);
+#ifdef AOI_ONE_THREAD
+            else { struct timespec ts; ts.tv_sec = d / 1000000000; ts.tv_nsec = d % 1000000000; nanosleep(&ts, NULL); }
+#else
+            else idle_wait(p, d > 0 ? d : 0);
+#endif
         }
     }
     if (next != p->cur) {
@@ -1477,6 +1763,7 @@ enum aoi_stop aoi_proc_run(struct aoi_proc *p, uint64_t max_steps)
 static enum aoi_stop proc_run(struct aoi_proc *p, uint64_t max_steps)
 {
     int k;
+    aoi_vm_guard(&p->vm);
     if (!p->linux_mode) det_steps = &p->cpu.steps;                 /* (one process at a time there) */
 #ifdef AOI_ONE_THREAD
     if (p->one_resched) {                                          /* its last turn ended with every thread waiting */
@@ -1603,6 +1890,9 @@ static uint64_t self_cpu_ns(struct aoi_proc *p)
 static void trace_sys(struct aoi_proc *p, uint64_t nr, uint64_t r)
 {
     if (!p->trace) return;
+    static int stamp = -1; static int64_t t0;
+    if (stamp < 0) { stamp = getenv("AOI_TRACE_TIME") != NULL; t0 = now_ns(); }
+    if (stamp) fprintf(p->trace, "%8.3f ", (double)(now_ns() - t0) / 1e9);   /* (where a wait goes) */
     fprintf(p->trace, "[sys %d] %3llu(%#llx, %#llx, %#llx, %#llx) = %lld\n", p->th[p->cur].tid, (unsigned long long)nr,
             (unsigned long long)p->cpu.x[0], (unsigned long long)p->cpu.x[1],
             (unsigned long long)p->cpu.x[2], (unsigned long long)p->cpu.x[3], (long long)r);
@@ -1707,7 +1997,11 @@ static void shm_sync(struct aoi_proc *p, uint64_t a, uint64_t len, int drop)
         if (!fstat(p->shm[i].fd, &st) && (uint64_t)st.st_size < p->shm[i].off + (hi - s))
             hi = (uint64_t)st.st_size > p->shm[i].off ? s + ((uint64_t)st.st_size - p->shm[i].off) : s;
         for (x = lo; x < hi; ) {
-            uint64_t n = hi - x < sizeof buf ? hi - x : sizeof buf;
+            uint64_t n = SHARED_PAGE - (x & (SHARED_PAGE - 1));
+            if (n > hi - x) n = hi - x;
+            /* the file's own host pages need nothing: writing back what was read a moment ago
+             * would undo what another process wrote there in between */
+            if (aoi_vm_host_shared(&p->vm, x)) { x += n; continue; }
             if (!aoi_vm_read(&p->vm, x, buf, n, 0) ||
                 pwrite(p->shm[i].fd, buf, n, (off_t)(p->shm[i].off + (x - s))) != (ssize_t)n) break;
             x += n;
@@ -1719,6 +2013,51 @@ static void shm_sync(struct aoi_proc *p, uint64_t a, uint64_t len, int drop)
         p->shm[j++] = p->shm[i];
     }
     p->nshm = j;
+    for (i = 0, j = p->nshm; i < j; i++) {                         /* partly covered: what is left of it (other memory */
+        uint64_t s = p->shm[i].addr, e = s + p->shm[i].len, b = a + len;   /* may come there, and is not the file's) */
+        if (b <= s || e <= a) continue;
+        if (a <= s) { p->shm[i].addr = b; p->shm[i].off += b - s; p->shm[i].len = e - b; continue; }
+        p->shm[i].len = a - s;
+        if (b < e && p->nshm < (int)(sizeof p->shm / sizeof p->shm[0])) {
+            int d = dup(p->shm[i].fd);
+            if (d < 0) continue;
+            p->shm[p->nshm].addr = b; p->shm[p->nshm].len = e - b;
+            p->shm[p->nshm].off = p->shm[i].off + (b - s); p->shm[p->nshm].fd = d;
+            p->nshm++;
+        }
+    }
+}
+
+/* A write of [off, off+n) to the file host fd: the copied pages of shared mappings of that
+ * file see it (pages that are the file's own host pages see it already). */
+static void fview_refresh(struct aoi_proc *p, int host, uint64_t off, uint64_t n)
+{
+    static _Thread_local uint8_t buf[65536];
+    struct stat st;
+    int i;
+    if (!n || fstat(host, &st)) return;
+    for (i = 0; i < p->nfview; i++) {
+        uint64_t s = p->fview[i].off, e = s + p->fview[i].len, lo = off > s ? off : s, hi = off + n < e ? off + n : e, x;
+        if (lo >= hi || p->fview[i].dev != (uint64_t)st.st_dev || p->fview[i].ino != (uint64_t)st.st_ino) continue;
+        for (x = lo; x < hi; ) {
+            uint64_t a = p->fview[i].addr + (x - s), m = SHARED_PAGE - (a & (SHARED_PAGE - 1));
+            ssize_t g;
+            if (m > hi - x) m = hi - x;
+            if (m > sizeof buf) m = sizeof buf;
+            if (!aoi_vm_host_shared(&p->vm, a) && (g = pread(host, buf, (size_t)m, (off_t)x)) > 0)
+                aoi_vm_write(&p->vm, a, buf, (uint64_t)g, 0);
+            x += m;
+        }
+    }
+}
+
+/* munmap, mremap: views over [a, a+len) are gone (a partly covered one too: no more updates). */
+static void fview_drop(struct aoi_proc *p, uint64_t a, uint64_t len)
+{
+    int i, j;
+    for (i = j = 0; i < p->nfview; i++)
+        if (!(a < p->fview[i].addr + p->fview[i].len && p->fview[i].addr < a + len)) p->fview[j++] = p->fview[i];
+    p->nfview = j;
 }
 
 uint64_t aoi_proc_map_anon(struct aoi_proc *p, uint64_t len, const char *name)
@@ -1900,6 +2239,7 @@ static uint64_t sys_mmap_f(struct aoi_proc *p, uint64_t addr, uint64_t len, int 
                            int64_t fd, uint64_t off, struct aoi_proc_fd *anon)
 {
     int fixed = (flags & 0x10) != 0, noreplace = (flags & 0x100000) != 0, shared = 0;
+    const int over = fixed && !noreplace;
     uint64_t a, i;
     struct aoi_proc_fd *f = NULL;
     if (!len || off % PAGE) return err(L_EINVAL);
@@ -1942,6 +2282,10 @@ static uint64_t sys_mmap_f(struct aoi_proc *p, uint64_t addr, uint64_t len, int 
             if (addr + i >= p->vm.size || p->vm.prot[(addr + i) / PAGE]) return err(L_EEXIST);
         fixed = 1;
     }
+    if (over && !(addr % PAGE)) {                                 /* what was there is not a view of its file any more */
+        if (p->nshm) shm_sync(p, addr, up(len, PAGE), 1);
+        if (p->nfview) fview_drop(p, addr, up(len, PAGE));
+    }
     /* anonymous memory gets its final protection at once (a PROT_NONE reservation
      * must not back chunks); a file mapping is written first, then protected */
     a = aoi_vm_map(&p->vm, fixed ? addr : (addr ? down(addr, PAGE) : 0), len,
@@ -1974,6 +2318,14 @@ static uint64_t sys_mmap_f(struct aoi_proc *p, uint64_t addr, uint64_t len, int 
                 int k;
                 aoi_hle_attach(&p->cpu, a - off);
                 for (k = 0; k < AOI_PROC_THREADS; k++) aoi_hle_attach(&p->th[k].cpu, a - off);
+            }
+        }
+        if ((flags & 3) == 1 && f->kind == AOI_FD_FILE) {          /* MAP_SHARED: writes to the file reach it */
+            fview_drop(p, a, up(len, PAGE));
+            if (p->nfview < (int)(sizeof p->fview / sizeof p->fview[0])) {
+                p->fview[p->nfview].addr = a; p->fview[p->nfview].len = up(len, PAGE); p->fview[p->nfview].off = off;
+                p->fview[p->nfview].dev = (uint64_t)st.st_dev; p->fview[p->nfview].ino = (uint64_t)st.st_ino;
+                p->nfview++;
             }
         }
         if ((flags & 3) == 1 && (prot & 2) && p->nshm < (int)(sizeof p->shm / sizeof p->shm[0])) {   /* MAP_SHARED, writable */
@@ -2016,6 +2368,8 @@ static void timer_settle(struct aoi_proc_fd *f)
     f->count += n;
 }
 
+static uint32_t ep_news(struct aoi_proc *p, struct aoi_epoll *ep, int k, int seen);
+
 static uint32_t fd_ready(struct aoi_proc *p, int fd, uint32_t want)
 {
     struct aoi_proc_fd *f = fd_get(p, (uint64_t)fd);
@@ -2054,10 +2408,21 @@ static uint32_t fd_ready(struct aoi_proc *p, int fd, uint32_t want)
         if (!t) t = aoi_console;
         if (t && (m ? aoi_tty_master_readable(t) : aoi_tty_readable(t))) r |= EP_IN;
         if (t && m && aoi_tty_hungup(t)) r |= EP_IN | EP_HUP;
-        r |= EP_OUT;
+        if (t && !m && aoi_tty_master_gone(t)) r |= EP_IN | EP_OUT | EP_HUP;
+        if (!t || (m ? aoi_tty_room(t) > 0 : aoi_tty_out_room(t))) r |= EP_OUT;
         break;
     }
-    default: break;                                                /* sockets, binder, epoll, uffd: never */
+    case AOI_FD_EPOLL: {                                           /* a set inside another: ready when one of its is */
+        static _Thread_local int depth;
+        int k;
+        if (!f->ep || depth > 4) break;
+        depth++;
+        for (k = 0; k < f->ep->n && !r; k++)
+            if (ep_news(p, f->ep, k, 0)) r |= EP_IN;
+        depth--;
+        break;
+    }
+    default: break;                                                /* sockets, binder, uffd: never */
     }
     return r & (want | EP_ERR | EP_HUP);
 }
@@ -2108,7 +2473,8 @@ static uint64_t sys_epoll_ctl(struct aoi_proc *p, struct aoi_proc_fd *f, int op,
             if (!ne) return err(L_ENOMEM);
             ep->e = ne; ep->cap = nc;
         }
-        ep->e[ep->n].fd = fd; ep->e[ep->n].events = u32(ev); ep->e[ep->n].data = u64(ev + 8);
+        ep->e[ep->n].fd = fd; ep->e[ep->n].events = u32(ev) | EP_ERR | EP_HUP; ep->e[ep->n].data = u64(ev + 8);
+        ep->e[ep->n].last = 0; ep->e[ep->n].seq = ~0ULL;
         ep->n++;
         return 0;
     case 2:                                                        /* EPOLL_CTL_DEL */
@@ -2117,10 +2483,30 @@ static uint64_t sys_epoll_ctl(struct aoi_proc *p, struct aoi_proc_fd *f, int op,
         return 0;
     case 3:                                                        /* EPOLL_CTL_MOD */
         if (k == ep->n) return err(L_ENOENT);
-        ep->e[k].events = u32(ev); ep->e[k].data = u64(ev + 8);
+        ep->e[k].events = u32(ev) | EP_ERR | EP_HUP; ep->e[k].data = u64(ev + 8);
+        ep->e[k].last = 0; ep->e[k].seq = ~0ULL;                 /* (MOD re-arms, as on Linux) */
         return 0;
     default: return err(L_EINVAL);
     }
+}
+
+/* What entry k of an epoll set reports now. EPOLLET: only a new edge, or again after the process
+ * did I/O (it may have drained the fd and seen it fill again); a readiness that only lasts no
+ * longer spins (Bun's loop). A file has one edge, its first: /proc/self/mountinfo, which libmount
+ * watches in a set inside GLib's, is always readable and never news. seen: that was told. */
+static uint32_t ep_news(struct aoi_proc *p, struct aoi_epoll *ep, int k, int seen)
+{
+    static int no_et = -1;
+    uint32_t now, r;
+    if (!ep->e[k].events) return 0;                                /* a fired EPOLLONESHOT */
+    now = r = fd_ready(p, ep->e[k].fd, ep->e[k].events);
+    if (no_et < 0) no_et = getenv("AOI_NO_ET") != NULL;            /* (measuring: level-triggered as before) */
+    if ((ep->e[k].events & 0x80000000u) && !no_et) {
+        struct aoi_proc_fd *f = fd_get(p, (uint64_t)ep->e[k].fd);
+        if (ep->e[k].seq == p->io_seq || (f && f->kind == AOI_FD_FILE && ep->e[k].seq != ~0ULL)) r &= ~ep->e[k].last;
+        if (seen) { ep->e[k].last = now; ep->e[k].seq = p->io_seq; }
+    }
+    return r;
 }
 
 static uint64_t sys_epoll_pwait(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t evp, int max, int timeout_ms)
@@ -2129,7 +2515,7 @@ static uint64_t sys_epoll_pwait(struct aoi_proc *p, struct aoi_proc_fd *f, uint6
     int k, n = 0;
     if (max <= 0) return err(L_EINVAL);
     for (k = 0; k < ep->n && n < max; k++) {
-        uint32_t r = fd_ready(p, ep->e[k].fd, ep->e[k].events);
+        uint32_t r = ep_news(p, ep, k, 1);
         if (r) {
             uint8_t ev[16];
             memset(ev, 0, sizeof ev);
@@ -2140,7 +2526,10 @@ static uint64_t sys_epoll_pwait(struct aoi_proc *p, struct aoi_proc_fd *f, uint6
         }
     }
     if (n || timeout_ms == 0) { p->th[p->cur].poll_deadline = 0; return (uint64_t)n; }
-    return poll_wait(p, timeout_ms < 0 ? -1 : (int64_t)timeout_ms * 1000000) ? 0 : 0;
+    if (poll_wait(p, timeout_ms < 0 ? -1 : (int64_t)timeout_ms * 1000000)) return 0;
+    wait_begin(p);
+    for (k = 0; k < ep->n; k++) if (ep->e[k].events) wait_fd(p, fd_get(p, (uint64_t)ep->e[k].fd), ep->e[k].events);
+    return 0;
 }
 
 /* pselect6(n, readfds, writefds, exceptfds, timeout, sigmask): fd_ready over the sets. */
@@ -2175,6 +2564,11 @@ static uint64_t sys_pselect(struct aoi_proc *p, uint64_t nfds, uint64_t rp, uint
             (ep && !put(p, ep, ex, (uint64_t)words * 8)))
             return err(L_EFAULT);
         return (uint64_t)n;
+    }
+    wait_begin(p);
+    for (i = 0; i < (int)nfds; i++) {
+        uint32_t want = (in[0][i / 64] >> (i % 64) & 1 ? EP_IN : 0) | (in[1][i / 64] >> (i % 64) & 1 ? EP_OUT : 0);
+        if (want) wait_fd(p, fd_get(p, (uint64_t)i), want);
     }
     return 0;
 }
@@ -2283,6 +2677,7 @@ static int meta_set(int fd, const char *h, mode_t mode, uint32_t uid, uint32_t g
     int need, had;
     if (fd >= 0 ? fstat(fd, &st) : lstat(h, &st)) return -1;
     if (S_ISLNK(st.st_mode)) return 0;                             /* (a symlink's mode and owner: not kept) */
+    if (is_sock(&st)) return 0;                                    /* (its mode is the mark) */
     mode &= 07777;
     host = mode | (S_ISDIR(st.st_mode) ? 0700 : 0600);
     need = host != mode || uid || gid;
@@ -2339,8 +2734,10 @@ static uint64_t lx_xattr(struct aoi_proc *p, int nr, uint64_t a0, uint64_t a1, u
         if (!f) return err(L_EBADF);
         if (f->kind != AOI_FD_FILE) return op == 0 || op == 3 ? err(L_ENOTSUP) : op == 1 ? err(L_ENODATA) : 0;
         fd = f->host;
+        if ((op == 0 || op == 3) && bind_ro(f->path)) return err(L_EROFS);
     } else {
         if ((rc = at_path(p, (uint64_t)-100, a0, !nofollow, g))) return err(rc);
+        if ((op == 0 || op == 3) && bind_ro(g)) return err(L_EROFS);
         if (!strncmp(g, "/proc/", 6) || !strncmp(g, "/dev/", 5)) return op == 1 ? err(L_ENODATA) : op == 2 ? 0 : err(L_ENOTSUP);
         to_host(p, g, h);
         if (lstat(h, &st)) return herr();
@@ -2435,7 +2832,7 @@ static int is_tty_path(const char *g)
 static struct aoi_tty *tty_of_path(struct aoi_proc *p, const char *g)
 {
     if (!strncmp(g, "/dev/pts/", 9)) return aoi_tty_get_index(atoi(g + 9));
-    if (!strcmp(g, "/dev/tty")) return p->ctty > 0 ? aoi_tty_get_index(p->ctty - 1) : aoi_console;
+    if (!strcmp(g, "/dev/tty")) return p->ctty > 0 ? aoi_tty_get_index(p->ctty - 1) : p->ctty ? NULL : aoi_console;
     return aoi_console;
 }
 
@@ -2507,6 +2904,13 @@ static uint64_t tty_read(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t buf
     if (!t || !n) return 0;
     k = m ? aoi_tty_master_read(t, b, n < sizeof b ? n : sizeof b) : aoi_tty_read(t, b, n < sizeof b ? n : sizeof b);
     if (k < 0 && m && aoi_tty_hungup(t)) return err(L_EIO);       /* the slave side is gone */
+    if (k < 0 && !m && aoi_tty_master_gone(t)) return 0;           /* the master side is: end of file */
+    if (k < 0 && !m && !f->nonblock) {                             /* VMIN 0, VTIME: so long for a key, then nothing */
+        struct aoi_thread *th = &p->th[p->cur];
+        int tenths = aoi_tty_vtime(t);
+        if (tenths && !th->poll_deadline) th->poll_deadline = now_ns() + (int64_t)tenths * 100000000;
+        else if (tenths && now_ns() >= th->poll_deadline) return 0;
+    }
 #ifdef AOI_ONE_THREAD
     if (k < 0) return f->nonblock ? err(L_EAGAIN) : block_and_retry(p, 100000000);   /* aoi_wake_seq wakes it */
 #else
@@ -2521,11 +2925,17 @@ static uint64_t tty_write(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t bu
     uint64_t done = 0;
     int m = 0;
     struct aoi_tty *t = fd_tty(f, &m);
+    if (t && !m && n && aoi_tty_master_gone(t)) return err(L_EIO);
     while (done < n) {
         uint64_t k = n - done < sizeof b ? n - done : sizeof b, w;
         if (!get(p, buf + done, b, k)) return done ? done : err(L_EFAULT);
         if (!t) { if (write(1, b, (size_t)k) < 0) break; w = k; }
-        else if (m) { aoi_tty_input(t, b, (size_t)k); w = k; }    /* the master side types into the terminal */
+        else if (m) {                                              /* the master side types into the terminal: */
+            w = aoi_tty_room(t);                                   /* what fits (the rest waits, not lost) */
+            if (w > k) w = k;
+            if (!w && aoi_tty_is_signal(t, b[0])) w = 1;           /* (^C reaches a program that does not read) */
+            aoi_tty_input(t, b, (size_t)w);
+        }
         else w = aoi_tty_write(t, b, (size_t)k);
         done += w;
         if (w < k) break;                                          /* a guest master's buffer is full */
@@ -2569,12 +2979,14 @@ static uint64_t tty_ioctl(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t re
         aoi_tty_set_fg(t, v);
         if (p->trace) fprintf(p->trace, "[tty] pts/%d foreground group %d\n", aoi_tty_index(t), v);
         return 0;
-    case 0x5429: v = p->sid; return put(p, arg, &v, 4) ? 0 : err(L_EFAULT);   /* TIOCGSID */
-    case 0x540e: p->ctty = aoi_tty_index(t) + 1; if (!aoi_tty_fg(t)) aoi_tty_set_fg(t, p->pgid); return 0;   /* TIOCSCTTY */
-    case 0x5422: p->ctty = 0; return 0;                            /* TIOCNOTTY */
+    case 0x5429: v = p->vf && p->cur == p->vf->thread ? p->vf->sid : p->sid; return put(p, arg, &v, 4) ? 0 : err(L_EFAULT);   /* TIOCGSID */
+    case 0x540e: p->ctty = aoi_tty_index(t) + 1;                   /* TIOCSCTTY */
+        if (!aoi_tty_fg(t)) aoi_tty_set_fg(t, p->vf && p->cur == p->vf->thread ? p->vf->pgid : p->pgid);
+        return 0;
+    case 0x5422: p->ctty = -1; return 0;                           /* TIOCNOTTY */
     case 0x540a: case 0x5409: case 0x5425: return 0;               /* TCXONC, TCSBRK(P) */
     case 0x540b: if (arg != 1) aoi_tty_flush(t); return 0;         /* TCFLSH: input (or both) */
-    case 0x541b: v = (int32_t)aoi_tty_pending(t); return put(p, arg, &v, 4) ? 0 : err(L_EFAULT);   /* FIONREAD */
+    case 0x541b: v = (int32_t)(m ? aoi_tty_unread(t) : aoi_tty_pending(t)); return put(p, arg, &v, 4) ? 0 : err(L_EFAULT);   /* FIONREAD */
     case 0x5411: v = 0; return put(p, arg, &v, 4) ? 0 : err(L_EFAULT);   /* TIOCOUTQ */
     case 0x5421: if (!get(p, arg, &v, 4)) return err(L_EFAULT); f->nonblock = v != 0; return 0;   /* FIONBIO */
     case 0x5451: case 0x5450: f->cloexec = req == 0x5451; return 0;   /* FIOCLEX, FIONCLEX (os.openpty) */
@@ -2610,9 +3022,12 @@ static uint64_t tty_open(struct aoi_proc *p, const char *g, uint64_t flags)
     p->fd[n].kind = master ? AOI_FD_PTM : AOI_FD_TTY;
     p->fd[n].nonblock = (flags & 04000) != 0;
     p->fd[n].cloexec = (flags & 02000000) != 0;
-    if (!master && !(flags & 0400) && !p->ctty && t != aoi_console && p->sid == p->pid) {   /* a session leader's */
-        p->ctty = aoi_tty_index(t) + 1;                            /* first terminal (not O_NOCTTY) */
-        if (!aoi_tty_fg(t)) aoi_tty_set_fg(t, p->pgid);
+    if (!master && !(flags & 0400) && p->ctty <= 0 && t != aoi_console) {   /* a session leader's first terminal (not O_NOCTTY) */
+        int v = p->vf && p->cur == p->vf->thread;                  /* (a vfork child's own ids, not its parent's) */
+        if (v ? p->vf->sid == p->vf->pid : p->sid == p->pid) {
+            p->ctty = aoi_tty_index(t) + 1;
+            if (!aoi_tty_fg(t)) aoi_tty_set_fg(t, v ? p->vf->pgid : p->pgid);
+        }
     }
     return (uint64_t)n;
 }
@@ -2632,6 +3047,16 @@ void aoi_proc_attach_tty_to(struct aoi_proc *p, struct aoi_tty *tt)
         p->fd[i].nonblock = 0;
         p->fd[i].cloexec = 0;
         snprintf(p->fd[i].path, AOI_PATH, "/dev/pts/%d", tt ? aoi_tty_index(tt) : 0);
+    }
+    /* a shell from its snapshot: its other terminal fds too (bash keeps one at 255 and does its job
+     * control on it; it stayed on /dev/null, and Ctrl-C did not reach what ran in that tab) */
+    for (; tt && i < AOI_PROC_FDS; i++) {
+        int m, h;
+        if (!p->fd[i].used || p->fd[i].kind != AOI_FD_TTY || aoi_tty_of_host(p->fd[i].host, &m)) continue;
+        if ((h = aoi_tty_host_fd(tt, 0)) < 0) continue;
+        if (p->fd[i].host > 2) close(p->fd[i].host);
+        p->fd[i].host = h;
+        snprintf(p->fd[i].path, AOI_PATH, "/dev/pts/%d", aoi_tty_index(tt));
     }
     if (tt) { p->ctty = aoi_tty_index(tt) + 1; aoi_tty_set_fg(tt, p->pgid); }
 }
@@ -2660,7 +3085,15 @@ static uint64_t sys_ppoll(struct aoi_proc *p, uint64_t fds, uint64_t nfds, uint6
         if (rev) n++;
     }
     if (n || timeout == 0) { p->th[p->cur].poll_deadline = 0; return n; }
-    poll_wait(p, timeout);
+    if (poll_wait(p, timeout)) return 0;
+    wait_begin(p);
+    for (i = 0; i < nfds && p->th[p->cur].wl; i++) {
+        uint8_t pf[8];
+        int32_t fd;
+        if (!get(p, fds + 8 * i, pf, 8)) break;
+        memcpy(&fd, pf, 4);
+        if (fd >= 0) wait_fd(p, fd_get(p, (uint64_t)fd), u16(pf + 4));
+    }
     return 0;
 }
 
@@ -2815,9 +3248,29 @@ static int msg_flags(uint64_t f)                                   /* Linux MSG_
 }
 
 /* EAGAIN on a blocking guest socket: sleep and run the call again. */
-static uint64_t net_wait(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t r, uint64_t flags)
+/* A SOCK_SEQPACKET pair is a datagram pair on Darwin, which has no such type for AF_UNIX
+ * (aoi_host_msgpair). Its other end closed: Linux gives a reader the end of file, every time,
+ * and a writer EPIPE; a datagram socket gives one ECONNRESET, then nothing (EAGAIN) for ever.
+ * Rust's Command waits on such a pair for its child's execve: Codex could run no command. */
+static uint64_t seq_end(struct aoi_proc_fd *f, uint64_t r, int reading)
 {
-    if (r == err(L_EAGAIN) && !f->nonblock && !(flags & 0x40)) return block_and_retry(p, 1000000);   /* MSG_DONTWAIT */
+#ifdef __APPLE__
+    if (f->ptype != 5 || f->kind != AOI_FD_PIPE || !IS_ERR(r)) return r;
+    if (reading) {
+        struct sockaddr_storage sa;
+        socklen_t sl = sizeof sa;
+        if (r == err(L_ECONNRESET) || r == err(L_ENOTCONN)) return 0;
+        if (r == err(L_EAGAIN) && getpeername(f->host, (struct sockaddr *)&sa, &sl) && errno == ENOTCONN) return 0;
+    } else if (r == err(L_ECONNRESET) || r == err(L_ENOTCONN) || r == err(L_EDESTADDRREQ)) return err(L_EPIPE);
+#else
+    (void)f; (void)reading;
+#endif
+    return r;
+}
+
+static uint64_t net_wait(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t r, uint64_t flags, uint32_t want)
+{
+    if (r == err(L_EAGAIN) && !f->nonblock && !(flags & 0x40)) return io_block(p, f, want);   /* MSG_DONTWAIT */
     return r;
 }
 
@@ -2859,7 +3312,7 @@ static uint64_t net_connect(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t 
         int e = 0;
         socklen_t el = sizeof e;
         pf.fd = f->host; pf.events = POLLOUT; pf.revents = 0;
-        if (poll(&pf, 1, 0) <= 0) return block_and_retry(p, 1000000);
+        if (poll(&pf, 1, 0) <= 0) return io_block(p, f, 4);
         f->connecting = 0;
         getsockopt(f->host, SOL_SOCKET, SO_ERROR, &e, &el);
         return e ? err(lx_errno(e)) : 0;
@@ -2900,7 +3353,7 @@ static uint64_t net_connect(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t 
     if (errno != EINPROGRESS) return herr();
     if (f->nonblock) return err(L_EINPROGRESS);
     f->connecting = 1;
-    return block_and_retry(p, 1000000);
+    return io_block(p, f, 4);
 }
 
 static uint64_t net_accept(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t addr, uint64_t lenp, uint64_t flags)
@@ -2908,7 +3361,7 @@ static uint64_t net_accept(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t a
     struct sockaddr_storage sa;
     socklen_t sl = sizeof sa;
     int h = accept(f->host, (struct sockaddr *)&sa, &sl), n;
-    if (h < 0) return net_wait(p, f, herr(), 0);
+    if (h < 0) return net_wait(p, f, herr(), 0, 1);
     host_sock_setup(h);
     if ((n = fd_new(p, h, f->path, 0)) < 0) { close(h); return err(L_EMFILE); }
     p->fd[n].kind = AOI_FD_INET;
@@ -2925,12 +3378,14 @@ static uint64_t net_sendto(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t b
     socklen_t sl = 0;
     ssize_t k;
     int e0;
+    uint64_t all = len;
+    buf += p->th[p->cur].io_done; len -= p->th[p->cur].io_done;    /* (a blocking send goes on) */
     if (len > sizeof net_buf) len = sizeof net_buf;               /* a short send, as a full buffer gives */
     if (len && !get(p, buf, net_buf, len)) return err(L_EFAULT);
     if (addr && alen && (e0 = get_sa(p, addr, alen, &sa, &sl, f->v4))) return sa_err(e0);
     k = sl ? sendto(f->host, net_buf, (size_t)len, msg_flags(flags), (struct sockaddr *)&sa, sl)
            : send(f->host, net_buf, (size_t)len, msg_flags(flags));
-    return k < 0 ? net_wait(p, f, herr(), flags) : (uint64_t)k;
+    return io_more(p, f, k < 0 ? herr() : (uint64_t)k, all, flags, 4);
 }
 
 static uint64_t net_recvfrom(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t buf, uint64_t len,
@@ -2939,10 +3394,22 @@ static uint64_t net_recvfrom(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t
     struct sockaddr_storage sa;
     socklen_t sl = sizeof sa;
     ssize_t k;
+    uint64_t all = 0;
+    if ((flags & 0x102) == 0x100) {                                /* MSG_WAITALL (a stream's) */
+        int ty = 0;
+        socklen_t tl = sizeof ty;
+        if (!getsockopt(f->host, SOL_SOCKET, SO_TYPE, &ty, &tl) && ty == SOCK_STREAM) all = len;
+    }
+    if (all) { buf += p->th[p->cur].io_done; len -= p->th[p->cur].io_done; }
     if (len > sizeof net_buf) len = sizeof net_buf;
     memset(&sa, 0, sizeof sa);
     k = recvfrom(f->host, net_buf, (size_t)len, msg_flags(flags), (struct sockaddr *)&sa, &sl);
-    if (k < 0) return net_wait(p, f, herr(), flags);
+    if (all) {
+        if (k > 0 && !put(p, buf, net_buf, (uint64_t)k)) return err(L_EFAULT);
+        if (addr) { uint32_t z = 0; put(p, lenp, &z, 4); }
+        return io_more(p, f, k < 0 ? herr() : (uint64_t)k, all, flags, 1);
+    }
+    if (k < 0) return net_wait(p, f, herr(), flags, 1);
     if (k && !put(p, buf, net_buf, (uint64_t)k)) return err(L_EFAULT);
     if (addr) { if (sl && sa.ss_family) put_sa(p, addr, lenp, (struct sockaddr *)&sa, f->v4); else { uint32_t z = 0; put(p, lenp, &z, 4); } }
     return (uint64_t)k;
@@ -2962,11 +3429,14 @@ static uint64_t net_msg(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t mp, 
         socklen_t sl = 0;
         ssize_t k;
         int e0;
+        uint64_t all = 0, skip = p->th[p->cur].io_done, s;
         for (i = 0; i < iovlen; i++) {
             uint8_t e[16];
             uint64_t b, l;
             if (!get(p, iov + 16 * i, e, 16)) return err(L_EFAULT);
             b = u64(e); l = u64(e + 8);
+            all += l;
+            s = skip < l ? skip : l; skip -= s; b += s; l -= s;    /* (what went before) */
             if (l > sizeof net_buf - n) l = sizeof net_buf - n;
             if (l && !get(p, b, net_buf + n, l)) return err(L_EFAULT);
             n += l;
@@ -2974,7 +3444,7 @@ static uint64_t net_msg(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t mp, 
         if (u64(m) && u32(m + 8) && (e0 = get_sa(p, u64(m), u32(m + 8), &sa, &sl, f->v4))) return sa_err(e0);
         k = sl ? sendto(f->host, net_buf, (size_t)n, msg_flags(flags), (struct sockaddr *)&sa, sl)
                : send(f->host, net_buf, (size_t)n, msg_flags(flags));
-        return k < 0 ? net_wait(p, f, herr(), flags) : (uint64_t)k;
+        return io_more(p, f, k < 0 ? herr() : (uint64_t)k, all, flags, 4);
     }
     for (i = 0; i < iovlen; i++) {                                 /* room for all of it */
         uint8_t e[16];
@@ -2990,7 +3460,7 @@ static uint64_t net_msg(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t mp, 
         if (n > sizeof net_buf) n = sizeof net_buf;
         memset(&sa, 0, sizeof sa);
         k = recvfrom(f->host, net_buf, (size_t)n, msg_flags(flags), (struct sockaddr *)&sa, &sl);
-        if (k < 0) return net_wait(p, f, herr(), flags);
+        if (k < 0) return net_wait(p, f, herr(), flags, 1);
         for (i = 0; i < iovlen && done < (uint64_t)k; i++) {       /* scatter */
             uint8_t e[16];
             uint64_t l;
@@ -3017,6 +3487,7 @@ static uint64_t net_msg(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t mp, 
  * SCM_RIGHTS message (in order with the data); what the guest knows about each (its
  * kind, path, pair...) waits in `inflight`, found again by the host file's identity. */
 static struct { dev_t dev; ino_t ino; struct aoi_proc_fd f; int used; } inflight[64];
+static pthread_mutex_t inflight_mu = PTHREAD_MUTEX_INITIALIZER;
 
 /* ---------- Linux mode: NETLINK_ROUTE (getifaddrs, if_nameindex, ip addr) ----------
  * Answers the link and address dumps: lo (127.0.0.1, ::1) and eth0 with the host's first
@@ -3135,17 +3606,20 @@ static uint64_t unix_msg(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t mp,
     memset(&hm, 0, sizeof hm);
     hm.msg_iov = &hv; hm.msg_iovlen = 1;
     if (!recv) {
-        int hfd[64], nfd = 0;
+        int hfd[64], slot[64], nfd = 0, nslot = 0;
+        uint64_t all = 0, before = p->th[p->cur].io_done, skip = before, s0;
         for (i = 0; i < iovlen; i++) {                             /* gather */
             uint8_t e[16];
             uint64_t b, l;
             if (!get(p, iov + 16 * i, e, 16)) return err(L_EFAULT);
             b = u64(e); l = u64(e + 8);
+            all += l;
+            s0 = skip < l ? skip : l; skip -= s0; b += s0; l -= s0;
             if (l > sizeof net_buf - n) l = sizeof net_buf - n;
             if (l && !get(p, b, net_buf + n, l)) return err(L_EFAULT);
             n += l;
         }
-        if (ctl && ctllen) {                                       /* the guest's cmsgs: SCM_RIGHTS */
+        if (ctl && ctllen && !before) {                            /* the guest's cmsgs: SCM_RIGHTS */
             uint64_t o = 0;
             if (ctllen > sizeof cg) ctllen = sizeof cg;
             if (!get(p, ctl, cg, ctllen)) return err(L_EFAULT);
@@ -3161,10 +3635,13 @@ static uint64_t unix_msg(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t mp,
                         if (!g) return err(L_EBADF);
                         hfd[nfd++] = g->host;
                         if (!fstat(g->host, &st)) {                /* its guest side, for the receiver */
+                            pthread_mutex_lock(&inflight_mu);
                             for (s = 0; s < 64 && inflight[s].used; s++) {}
                             if (s == 64) s = (int)(st.st_ino % 64);
                             inflight[s].used = 1; inflight[s].dev = st.st_dev; inflight[s].ino = st.st_ino;
                             inflight[s].f = *g;
+                            pthread_mutex_unlock(&inflight_mu);
+                            slot[nslot++] = s;
                             if (g->kind == AOI_FD_EVENTFD) ev_ref(p, g, 1);   /* (held for the receiver) */
                         }
                     }
@@ -3180,7 +3657,19 @@ static uint64_t unix_msg(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t mp,
         }
         k = sendmsg(f->host, &hm, msg_flags(flags));
         if (p->trace && nfd) fprintf(p->trace, "[unix] sendmsg %zd bytes, %d fds -> %zd\n", (size_t)n, nfd, k);
-        return k < 0 ? net_wait(p, f, herr(), flags) : (uint64_t)k;
+        {
+            uint64_t r = k < 0 ? seq_end(f, herr(), 0) : (uint64_t)k;
+            if (k < 0 && nslot) {                                  /* not sent: the next try notes them again */
+                pthread_mutex_lock(&inflight_mu);
+                while (nslot) {
+                    struct aoi_proc_fd *o = &inflight[slot[--nslot]].f;
+                    if (o->kind == AOI_FD_EVENTFD) ev_ref(p, o, -1);
+                    inflight[slot[nslot]].used = 0;
+                }
+                pthread_mutex_unlock(&inflight_mu);
+            }
+            return io_more(p, f, r, all, flags, 4);
+        }
     }
     for (i = 0; i < iovlen; i++) {                                 /* room for all of it */
         uint8_t e[16];
@@ -3195,7 +3684,12 @@ static uint64_t unix_msg(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t mp,
                 | MSG_CMSG_CLOEXEC
 #endif
                 );
-    if (k < 0) return net_wait(p, f, herr(), flags);
+    if (k < 0) {
+        uint64_t e = seq_end(f, herr(), 1);
+        if (e) return net_wait(p, f, e, flags, 1);
+        k = 0;                                                     /* (the end: an empty message) */
+        hm.msg_controllen = 0; hm.msg_flags = 0;
+    }
     {
         uint64_t done = 0, gl = 0;
         uint32_t z = 0, mflags = 0;
@@ -3228,6 +3722,7 @@ static uint64_t unix_msg(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t mp,
                     fcntl(hf[j], F_SETFD, FD_CLOEXEC);
                     if ((g = fd_new(p, hf[j], "socket:[pair]", 0)) < 0) { close(hf[j]); g = -1; }
                     else if (!fstat(hf[j], &st)) {
+                        pthread_mutex_lock(&inflight_mu);
                         for (s = 0; s < 64 && !(inflight[s].used && inflight[s].dev == st.st_dev && inflight[s].ino == st.st_ino); s++) {}
                         if (s < 64) {
                             struct aoi_proc_fd *t = &p->fd[g], *o = &inflight[s].f;
@@ -3238,6 +3733,7 @@ static uint64_t unix_msg(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t mp,
                             join(t->path, AOI_PATH, "", o->path);
                             inflight[s].used = 0;
                         }
+                        pthread_mutex_unlock(&inflight_mu);
                     }
                     if (p->trace) fprintf(p->trace, "[unix] recvmsg fd %d (%s, kind %d)\n", g, g >= 0 ? p->fd[g].path : "-", g >= 0 ? p->fd[g].kind : -1);
                     memcpy(cg + gl + 16 + 4 * (uint64_t)j, &g, 4);
@@ -3286,6 +3782,21 @@ static uint64_t net_sockopt(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t 
 {
     int hl, ho, v = 0;
     socklen_t vl = sizeof v;
+    if (level == 1 && (opt == 20 || opt == 21 || opt == 66 || opt == 67)) {   /* SO_RCVTIMEO, SO_SNDTIMEO */
+        int64_t *to = opt == 20 || opt == 66 ? &f->rcvto : &f->sndto, tv[2];
+        uint32_t l = 16;
+        if (set) {
+            if (len < 16) return err(L_EINVAL);
+            if (!get(p, val, tv, 16)) return err(L_EFAULT);
+            if (tv[1] < 0 || tv[1] >= 1000000) return err(33);     /* EDOM */
+            *to = tv[0] < 0 || tv[0] > 1000000000 ? 0 : tv[0] * 1000000000 + tv[1] * 1000;
+            return 0;
+        }
+        tv[0] = *to / 1000000000; tv[1] = *to % 1000000000 / 1000;
+        if (val) put(p, val, tv, 16);
+        if (len) put(p, len, &l, 4);
+        return 0;
+    }
     if (set) {
         if (!sockopt_host(level, opt, &hl, &ho) || len < 4 || !get(p, val, &v, 4)) return 0;
         if (f->v4 && hl != SOL_SOCKET && hl != IPPROTO_TCP) return 0;
@@ -3451,6 +3962,7 @@ static uint64_t vfork_start(struct aoi_proc *p, struct aoi_cpu *c, uint64_t stac
         if (f->kind == AOI_FD_EPOLL && f->ep) f->ep->refs++;
         if (f->kind == AOI_FD_EVENTFD) ev_ref(p, f, 1);
     }
+    v->ctty = p->ctty;
     p->vf = v;
     if (p->trace) fprintf(p->trace, "[proc] vfork: child %d\n", v->pid);
     return 0;                                                      /* the child returns 0 */
@@ -3481,6 +3993,7 @@ static void vfork_end(struct aoi_proc *p, struct aoi_cpu *c, uint64_t ret)
     c->pc = v->cpu.pc + 4;                                         /* after the vfork's svc */
     c->excl_valid = 0;
     c->stop = AOI_STOP_NEWPC;
+    p->ctty = p->vf->ctty;
     p->vf = NULL;
     free(v);
 }
@@ -3521,7 +4034,7 @@ static int child_turn(struct aoi_child *ch, uint64_t steps)
             if (st == AOI_RUN) return 0;
             status = st == AOI_STOP_EXIT ? (c->term_sig ? c->term_sig : (c->cpu.exit_code & 0xff) << 8)
                                          : 11;                     /* a fault: as SIGSEGV */
-            if (st == AOI_STOP_UNDEF) status = 4;                  /* SIGILL */
+            if (st == AOI_STOP_UNDEF) status = (c->cpu.fault_insn & 0xffe0001fu) == 0xd4200000u ? 5 : 4;   /* SIGTRAP, SIGILL */
             if (st != AOI_STOP_EXIT && c->trace) {
                 char w1[256], w2[256];
                 fprintf(c->trace, "[proc] %d stopped (%d) at pc %s, lr %s, fault %#llx insn %#x\n", ch->pid, (int)st,
@@ -3743,6 +4256,11 @@ static uint64_t zyg_exec(struct aoi_proc *p, struct aoi_cpu *c, int *argc, const
     *done = 0;
     to_host(p, zyg.script, dir);
     if (stat(dir, &st) || !S_ISREG(st.st_mode)) return 0;          /* no script (removed?): a plain exec */
+    {                                                              /* more arguments than the snapshot's command line */
+        size_t t = strlen(zyg.interp) + strlen(zyg.script) + 128;  /* holds: a plain exec, not some of them */
+        for (i = gi; i < *argc; i++) t += strlen(argv[i]) + 1;
+        if (t > sizeof p->cmdline) return 0;
+    }
     to_host(p, "/var/cache/lxzygote", dir);
     mkdir(dir, 0755);
     snprintf(snap, sizeof snap, "%s/%s.snap", dir, base);
@@ -3792,10 +4310,10 @@ static uint64_t zyg_exec(struct aoi_proc *p, struct aoi_cpu *c, int *argc, const
 /* The vfork child's execve: path, argv and envp from guest memory; a "#!" script runs
  * its interpreter. Errors return to the child (it reports them and exits); success
  * ends the vfork. */
-static uint64_t vfork_exec(struct aoi_proc *p, struct aoi_cpu *c, uint64_t pa, uint64_t av, uint64_t ev)
+#define EXEC_STRS (2u << 20)                                      /* bytes of arguments and environment, as Linux */
+static uint64_t vfork_exec_in(struct aoi_proc *p, struct aoi_cpu *c, uint64_t pa, uint64_t av, uint64_t ev,
+                              char *strs, const char **argv, const char **envp)
 {
-    static _Thread_local char strs[256 * 1024];
-    const char *argv[AOI_ARGS + 2], *envp[AOI_ARGS + 2];
     char g[AOI_PATH], h[AOI_PATH], head[256], interp[AOI_PATH] = "", iarg[256] = "", given[AOI_PATH];
     size_t used = 0;
     int argc = 0, envc = 0, k, fd;
@@ -3808,9 +4326,10 @@ static uint64_t vfork_exec(struct aoi_proc *p, struct aoi_cpu *c, uint64_t pa, u
         const char **out = k ? envp : argv;
         int *n = k ? &envc : &argc;
         while (a && get(p, a + 8 * (uint64_t)*n, &sp, 8) && sp) {
-            if (*n >= AOI_ARGS - 2 || used >= sizeof strs - 4096) return err(L_E2BIG);
+            if (*n >= AOI_ARGS - 2 || used >= EXEC_STRS - 4096) return err(L_E2BIG);
             size_t l = 0;
-            while (used + l < sizeof strs - 1 && get(p, sp + l, strs + used + l, 1) && strs[used + l]) l++;
+            while (used + l < EXEC_STRS - 1 && get(p, sp + l, strs + used + l, 1) && strs[used + l]) l++;
+            if (used + l >= EXEC_STRS - 1) return err(L_E2BIG);
             strs[used + l] = 0;
             out[(*n)++] = strs + used;
             used += l + 1;
@@ -3860,7 +4379,7 @@ static uint64_t vfork_exec(struct aoi_proc *p, struct aoi_cpu *c, uint64_t pa, u
         if (p->log) fprintf(p->log, "I/aoi: exec %s: %s\n", g, e);
         if (p->trace) fprintf(p->trace, "[proc] %d exec %s failed: %s\n", PID(p), g, e);
         aoi_proc_free(np); free(np);
-        return err(L_ENOEXEC);
+        return err(!strcmp(e, "no such program") ? L_ENOENT : !strcmp(e, "out of memory") ? L_ENOMEM : L_ENOEXEC);
     }
     if (p->linux_mode) aoi_aot_activate(np);                       /* both in-place exec and a vfork child */
     if (!p->vf || p->cur != p->vf->thread) return exec_replace(p, c, np);   /* Linux mode: execve in place */
@@ -3874,10 +4393,12 @@ static uint64_t vfork_exec(struct aoi_proc *p, struct aoi_cpu *c, uint64_t pa, u
     if (p->linux_mode) {                                           /* a process of the Linux userland */
         np->linux_mode = 1;
         np->pid = p->vf->pid; np->ppid = PID(p); np->pgid = p->vf->pgid; np->sid = p->vf->sid;
+        lx_tag[np->pid & 0xffff] = lx_tag[p->pid & 0xffff];
         np->th[0].tid = np->pid;
         np->th[0].sigmask = p->th[p->vf->thread].sigmask;
         memcpy(np->cred, p->cred, sizeof np->cred);
         np->umask = p->umask;
+        np->ctty = p->ctty; np->oom_adj = p->oom_adj;
         for (k = 1; k <= 64; k++) if (p->sigact[k][0] == 1) np->sigact[k][0] = 1;   /* SIG_IGN survives execve */
         if (!np->trace && p->trace) { np->trace = p->trace; np->trace_shared = 1; }
     }
@@ -3907,6 +4428,15 @@ static uint64_t vfork_exec(struct aoi_proc *p, struct aoi_cpu *c, uint64_t pa, u
     if (p->log) fprintf(p->log, "I/aoi: process %d: %s\n", ch->pid, g);
     vfork_end(p, c, (uint64_t)ch->pid);
     return (uint64_t)ch->pid;
+}
+
+static uint64_t vfork_exec(struct aoi_proc *p, struct aoi_cpu *c, uint64_t pa, uint64_t av, uint64_t ev)
+{
+    char *strs = malloc(EXEC_STRS);                                /* (touched as far as the arguments go) */
+    const char **vec = malloc(2 * ((size_t)AOI_ARGS + 2) * sizeof *vec);
+    uint64_t r = strs && vec ? vfork_exec_in(p, c, pa, av, ev, strs, vec, vec + AOI_ARGS + 2) : err(L_ENOMEM);
+    free(strs); free(vec);
+    return r;
 }
 
 /* A child that ended, for wait4/waitid: its slot, or -1 (none yet); -2: no such child. */
@@ -4171,6 +4701,7 @@ void aoi_proc_linux(struct aoi_proc *p, const char *cwd)
     umask(0);                                                      /* (the guest's: p->umask, applied here) */
     pthread_mutex_lock(&lx_mu);                                    /* the first is 1000; more sessions their own */
     p->pid = p->pgid = p->sid = lx_find(GUEST_PID) ? lx_newpid() : GUEST_PID;
+    lx_tag[p->pid & 0xffff] = 0;
     pthread_mutex_unlock(&lx_mu);
     p->ppid = 1;
     p->th[0].tid = p->pid;
@@ -4363,7 +4894,7 @@ static void lx_pinfo_of(struct aoi_proc *q, struct lx_pinfo *o)
     o->vsize = o->rss;
     o->start_ns = q->start_ns ? q->start_ns : lx_boot_ns;
     memcpy(o->cred, q->cred, sizeof o->cred);
-    o->tty = q->ctty > 0 ? (136 << 8) | (q->ctty - 1) : (aoi_console ? 136 << 8 | aoi_tty_index(aoi_console) : 0);
+    o->tty = q->ctty > 0 ? (136 << 8) | (q->ctty - 1) : (!q->ctty && aoi_console ? 136 << 8 | aoi_tty_index(aoi_console) : 0);
     o->fg = aoi_console ? aoi_tty_fg(aoi_console) : 0;
 }
 
@@ -4546,8 +5077,37 @@ void aoi_proc_linux_resume(struct aoi_proc *p)
 
 int aoi_proc_children(struct aoi_proc *p)
 {
+    int i, n = 0;                                                  /* (not p->child: its own thread changes that) */
+    pthread_mutex_lock(&lx_mu);
+    for (i = 0; i < LX_PROCS; i++) if (lx_procs[i] && lx_procs[i]->ppid == p->pid) n++;
+    pthread_mutex_unlock(&lx_mu);
+    return n;
+}
+
+/* A process and everything it starts, setsid()ed helpers too (a desktop window's program: all of
+ * it goes with the window). By process id, beside struct aoi_proc (snapshots keep its size). */
+static uint16_t lx_tag[65536];
+
+int aoi_proc_tag(struct aoi_proc *p)
+{
+    static uint16_t last;
+    int t;
+    pthread_mutex_lock(&lx_mu);
+    if (!++last) last = 1;
+    lx_tag[p->pid & 0xffff] = last;
+    t = last;
+    pthread_mutex_unlock(&lx_mu);
+    return t;
+}
+
+int aoi_proc_kill_tag(int tag, int sig)
+{
     int i, n = 0;
-    for (i = 0; i < p->nchild; i++) if (p->child[i] && !p->child[i]->done) n++;
+    if (!tag) return 0;
+    pthread_mutex_lock(&lx_mu);
+    for (i = 0; i < LX_PROCS; i++)
+        if (lx_procs[i] && lx_tag[lx_procs[i]->pid & 0xffff] == tag) { lx_post(lx_procs[i], sig); n++; }
+    pthread_mutex_unlock(&lx_mu);
     return n;
 }
 
@@ -4611,6 +5171,19 @@ int aoi_proc_name_of_pgrp(int pgrp, char *out, size_t n)
     return found ? 0 : -1;
 }
 
+/* The working directory of a process group's leader: 0, or -1. */
+int aoi_proc_cwd_of_pgrp(int pgrp, char *out, size_t n)
+{
+    int i, found = 0;
+    pthread_mutex_lock(&lx_mu);
+    for (i = 0; i < LX_PROCS && !found; i++) {
+        struct aoi_proc *q = lx_procs[i];
+        if (q && q->pgid == pgrp && q->pid == pgrp) { snprintf(out, n, "%s", q->cwd); found = 1; }
+    }
+    pthread_mutex_unlock(&lx_mu);
+    return found ? 0 : -1;
+}
+
 /* An epoll set for the child of a fork: its own copy. */
 static struct aoi_epoll *epoll_copy(const struct aoi_epoll *ep)
 {
@@ -4662,6 +5235,7 @@ static uint64_t lx_fork(struct aoi_proc *p, struct aoi_cpu *c, uint64_t flags, u
     t->cpu = np->cpu;
     np->cur = 0;
     np->pid = pid; np->ppid = PID(p); np->pgid = p->pgid; np->sid = p->sid;
+    lx_tag[pid & 0xffff] = lx_tag[p->pid & 0xffff];
     np->xsig = 0; np->term_sig = 0;
     np->itimer_at = np->itimer_iv = 0;                             /* (timers: not inherited) */
     np->child = NULL; np->nchild = 0; np->vf = NULL;
@@ -4748,6 +5322,7 @@ static uint64_t exec_replace(struct aoi_proc *p, struct aoi_cpu *c, struct aoi_p
         f->used = 0; f->dir = NULL; f->req = NULL;
     }
     shm_sync(p, 0, ~0ULL >> 1, 1);                                 /* shared file mappings reach their files */
+    p->nfview = 0;
     aoi_vm_free(&p->vm);
     p->vm = np->vm;
     memset(&np->vm, 0, sizeof np->vm);
@@ -4810,7 +5385,7 @@ static void children_free(struct aoi_proc *p)
  * poll/epoll on the listener, and a hang-up there means every listener fd is closed. */
 
 #define LX_UNIX 64
-static struct { int used, type, keep, q[32], nq; char key[AOI_PATH]; } lx_unix[LX_UNIX];
+static struct { int used, type, keep, q[32], nq; uint64_t id; char key[AOI_PATH]; } lx_unix[LX_UNIX];
 static pthread_mutex_t lx_unix_mu = PTHREAD_MUTEX_INITIALIZER;
 
 /* The entry's key for a sockaddr_un: "@name" (abstract) or the resolved guest path. */
@@ -4827,10 +5402,23 @@ static int lx_unix_key(struct aoi_proc *p, uint64_t sa, uint64_t len, char *key)
     return resolve(p, p->cwd, path, 0, key);
 }
 
-static int lx_unix_find(const char *key)                         /* (lx_unix_mu held) */
+/* Which file a path name is: two distributions each have their own /run/dbus/system_bus_socket
+ * (an abstract name is the same for all: 0). */
+static uint64_t lx_unix_id(struct aoi_proc *p, const char *key)
+{
+    char h[AOI_PATH];
+    const char *s;
+    uint64_t v = 14695981039346656037ULL;
+    if (key[0] != '/') return 0;
+    to_host(p, key, h);
+    for (s = h; *s; s++) v = (v ^ (uint8_t)*s) * 1099511628211ULL;
+    return v | 1;
+}
+
+static int lx_unix_find(const char *key, uint64_t id)            /* (lx_unix_mu held) */
 {
     int i;
-    for (i = 0; i < LX_UNIX; i++) if (lx_unix[i].used && !strcmp(lx_unix[i].key, key)) return i;
+    for (i = 0; i < LX_UNIX; i++) if (lx_unix[i].used && lx_unix[i].id == id && !strcmp(lx_unix[i].key, key)) return i;
     return -1;
 }
 
@@ -4864,7 +5452,7 @@ static int lx_udg_dest(struct aoi_proc *p, const char *key)
     struct stat st;
     int i, d = -1;
     pthread_mutex_lock(&lx_unix_mu);
-    if ((i = lx_unix_find(key)) >= 0 && lx_unix[i].type == 2) d = dup(lx_unix[i].keep);
+    if ((i = lx_unix_find(key, lx_unix_id(p, key))) >= 0 && lx_unix[i].type == 2) d = dup(lx_unix[i].keep);
     pthread_mutex_unlock(&lx_unix_mu);
     if (d >= 0) { fcntl(d, F_SETFD, FD_CLOEXEC); return d; }
     if (key[0] == '/') { to_host(p, key, h); if (stat(h, &st)) { errno = ENOENT; return -1; } }
@@ -4904,7 +5492,7 @@ static uint64_t lx_unix_connect(struct aoi_proc *p, struct aoi_proc_fd *f, uint6
         return 0;
     }
     pthread_mutex_lock(&lx_unix_mu);
-    i = lx_unix_find(key);
+    i = lx_unix_find(key, lx_unix_id(p, key));
     if (i >= 0 && !lx_unix_alive(i)) { lx_unix_drop(i); i = -1; }
     if (i < 0) {
         pthread_mutex_unlock(&lx_unix_mu);
@@ -4942,6 +5530,9 @@ static void put_unix_name(struct aoi_proc *p, uint64_t sa, uint64_t lenp, const 
 }
 
 /* bind, listen, accept(4), getsockname, getpeername on a Linux-mode AF_UNIX socket. */
+static time_t engine_began;                                        /* (when this app started) */
+__attribute__((constructor)) static void note_began(void) { engine_began = time(NULL); }
+
 static uint64_t lx_unix_op(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t nr, uint64_t a1, uint64_t a2, uint64_t a3)
 {
     char key[AOI_PATH], h[AOI_PATH];
@@ -4956,22 +5547,29 @@ static uint64_t lx_unix_op(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t n
         } else if ((rc = lx_unix_key(p, a1, a2, key))) return err(rc);
         if (key[0] == '/') {                                       /* the name in the file system, as Linux */
             to_host(p, key, h);
-            if ((fd = open(h, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600)) < 0) return errno == EEXIST ? err(98) : herr();
-            fchmod(fd, 02600);                                     /* (marks it: lx_stat shows a socket) */
+            if ((fd = open(h, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600)) < 0) {
+                struct stat st;
+                if (errno != EEXIST) return herr();
+                /* one that build 140 or an earlier one left on an iPhone, without the mark: its app is gone */
+                if (lstat(h, &st) || !S_ISREG(st.st_mode) || st.st_size || (st.st_mode & 07777) != 0600 || st.st_mtime >= engine_began ||
+                    unlink(h) || (fd = open(h, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600)) < 0) return err(98);
+            }
+            fchmod(fd, SOCK_MODE);                                 /* (marks it: lx_stat shows a socket) */
             close(fd);
         }
         snprintf(f->path, AOI_PATH, "socket:[unix %s", key);
         strncat(f->path, "]", AOI_PATH - strlen(f->path) - 1);
+        f->count = lx_unix_id(p, key);                             /* (kept: a chroot may come before listen) */
         if (f->ptype == 2) {                                       /* a datagram socket: receives at its name */
             int sv[2];
             if (socketpair(AF_UNIX, SOCK_DGRAM, 0, sv)) return herr();
             fcntl(sv[0], F_SETFL, O_NONBLOCK); fcntl(sv[1], F_SETFL, O_NONBLOCK);
             fcntl(sv[0], F_SETFD, FD_CLOEXEC); fcntl(sv[1], F_SETFD, FD_CLOEXEC);
             pthread_mutex_lock(&lx_unix_mu);
-            if ((i = lx_unix_find(key)) >= 0) lx_unix_drop(i);
+            if ((i = lx_unix_find(key, f->count)) >= 0) lx_unix_drop(i);
             for (i = 0; i < LX_UNIX && lx_unix[i].used; i++) {}
             if (i == LX_UNIX) { pthread_mutex_unlock(&lx_unix_mu); close(sv[0]); close(sv[1]); return err(L_ENOMEM); }
-            lx_unix[i].used = 1; lx_unix[i].type = 2; lx_unix[i].keep = sv[1]; lx_unix[i].nq = 0;
+            lx_unix[i].used = 1; lx_unix[i].type = 2; lx_unix[i].keep = sv[1]; lx_unix[i].nq = 0; lx_unix[i].id = f->count;
             snprintf(lx_unix[i].key, AOI_PATH, "%s", key);
             pthread_mutex_unlock(&lx_unix_mu);
             if (f->host > 2) close(f->host);
@@ -4992,12 +5590,12 @@ static uint64_t lx_unix_op(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t n
         fcntl(sp[0], F_SETFL, O_NONBLOCK); fcntl(sp[0], F_SETFD, FD_CLOEXEC); fcntl(sp[1], F_SETFD, FD_CLOEXEC);
         fcntl(sp[1], F_SETFL, O_NONBLOCK);
         pthread_mutex_lock(&lx_unix_mu);
-        if ((i = lx_unix_find(key)) >= 0) lx_unix_drop(i);        /* a stale one under the same name */
+        if ((i = lx_unix_find(key, f->count)) >= 0) lx_unix_drop(i);   /* a stale one under the same name */
         for (i = 0; i < LX_UNIX; i++)                              /* and listeners whose fds are all closed */
             if (lx_unix[i].used && !lx_unix_alive(i)) lx_unix_drop(i);
         for (i = 0; i < LX_UNIX && lx_unix[i].used; i++) {}
         if (i == LX_UNIX) { pthread_mutex_unlock(&lx_unix_mu); close(sp[0]); close(sp[1]); return err(L_ENOMEM); }
-        lx_unix[i].used = 1; lx_unix[i].type = f->ptype ? f->ptype : 1; lx_unix[i].keep = sp[1]; lx_unix[i].nq = 0;
+        lx_unix[i].used = 1; lx_unix[i].type = f->ptype ? f->ptype : 1; lx_unix[i].keep = sp[1]; lx_unix[i].nq = 0; lx_unix[i].id = f->count;
         snprintf(lx_unix[i].key, AOI_PATH, "%s", key);
         pthread_mutex_unlock(&lx_unix_mu);
         if (f->host > 2) close(f->host);
@@ -5013,13 +5611,13 @@ static uint64_t lx_unix_op(struct aoi_proc *p, struct aoi_proc_fd *f, uint64_t n
         if (f->kind != AOI_FD_ULISTEN) return err(L_EINVAL);
         snprintf(key, sizeof key, "%.*s", (int)(bl ? bl - 1 : 0), bound);
         pthread_mutex_lock(&lx_unix_mu);
-        if ((i = lx_unix_find(key)) >= 0 && lx_unix[i].nq) {
+        if ((i = lx_unix_find(key, f->count)) >= 0 && lx_unix[i].nq) {
             c = lx_unix[i].q[0];
             type = lx_unix[i].type;
             memmove(lx_unix[i].q, lx_unix[i].q + 1, sizeof lx_unix[i].q[0] * (size_t)--lx_unix[i].nq);
         }
         pthread_mutex_unlock(&lx_unix_mu);
-        if (c < 0) return f->nonblock ? err(L_EAGAIN) : block_and_retry(p, 5000000);
+        if (c < 0) return f->nonblock ? err(L_EAGAIN) : io_block(p, f, 1);
         if (read(f->host, &byte, 1) < 0) {}                       /* (its wake-up byte) */
         if ((n = fd_new(p, c, "socket:[unix]", 0)) < 0) { close(c); return err(L_EMFILE); }
         p->fd[n].kind = AOI_FD_PIPE;
@@ -5046,6 +5644,8 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
     struct aoi_proc *p = c->host_ctx;
     uint64_t nr = c->x[8], a0 = c->x[0], a1 = c->x[1], a2 = c->x[2], a3 = c->x[3], a4 = c->x[4],
              a5 = c->x[5], r;
+    int io = nr != 113 && nr != 22 && nr != 441 && nr != 72 && nr != 73 && nr != 98 && nr != 101 && nr != 115 && nr != 124 && nr != 169;
+    if (io) p->io_seq++;                                               /* (EPOLLET: see sys_epoll_pwait) */
     char g[AOI_PATH], h[AOI_PATH];
     struct aoi_proc_fd *f;
     struct stat st;
@@ -5089,15 +5689,19 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
             uint64_t v;
             if (a2 < 8) { r = err(L_EINVAL); break; }
             uint64_t *c = ev_count(p, f);
-            if (!*c) { r = f->nonblock ? err(L_EAGAIN) : block_and_retry(p, 1000000); break; }
+            if (!*c) { r = f->nonblock ? err(L_EAGAIN) : io_block(p, f, 1); break; }
             v = ev_sem(p, f) ? 1 : *c;
             *c -= v;
             r = put(p, a1, &v, 8) ? 8 : err(L_EFAULT);
             break;
         }
-        r = a2 ? (uint64_t)xfer(p, f->host, a1, a2, 1, nr == NR_read ? -1 : (int64_t)a3) : 0;
+        r = a2 ? seq_end(f, (uint64_t)xfer(p, f->host, a1, a2, 1, nr == NR_read ? -1 : (int64_t)a3), 1) : 0;
         if (r == err(L_EAGAIN) && (f->kind == AOI_FD_PIPE || f->kind == AOI_FD_INET || f->kind == AOI_FD_DNS)
-            && !f->nonblock) r = block_and_retry(p, 1000000);
+            && !f->nonblock) { f->fifo = 0; r = io_block(p, f, 1); }   /* (EAGAIN: a FIFO has its writer) */
+        if (r == 0 && f->fifo && a2) {                             /* a FIFO nobody opened for writing yet: it waits */
+            if (f->fifo == 1 + fifo_writers(f->host, 0)) r = f->nonblock ? 0 : block_and_retry(p, 5000000);
+            else f->fifo = 0;
+        } else if (!IS_ERR(r) && c->stop != AOI_STOP_RESTART) f->fifo = 0;
         break;
     }
     case NR_write: case NR_pwrite64: {
@@ -5142,9 +5746,16 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
             break;
         }
         if (f->host <= 2) fflush(stdout);
-        r = a2 ? (uint64_t)xfer(p, f->host, a1, a2, 0, nr == NR_write ? -1 : (int64_t)a3) : 0;
-        if (r == err(L_EAGAIN) && (f->kind == AOI_FD_PIPE || f->kind == AOI_FD_INET) && !f->nonblock)
-            r = block_and_retry(p, 1000000);
+        if (a2 && nr == NR_write && (f->kind == AOI_FD_PIPE || f->kind == AOI_FD_INET)) {
+            uint64_t done = p->th[p->cur].io_done;
+            r = io_more(p, f, seq_end(f, (uint64_t)xfer(p, f->host, a1 + done, a2 - done, 0, -1), 0), a2, 0, 4);
+            break;
+        }
+        r = a2 ? seq_end(f, (uint64_t)xfer(p, f->host, a1, a2, 0, nr == NR_write ? -1 : (int64_t)a3), 0) : 0;
+        if (p->nfview && f->kind == AOI_FD_FILE && !IS_ERR(r) && r) {
+            off_t at = nr == NR_write ? lseek(f->host, 0, SEEK_CUR) - (off_t)r : (off_t)a3;
+            if (at >= 0) fview_refresh(p, f->host, (uint64_t)at, r);
+        }
         break;
     }
     case NR_readv: case NR_writev: {
@@ -5173,33 +5784,43 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
                 uint64_t k;
                 if (!get(p, a1 + i * 16, e, 16)) { r = err(L_EFAULT); break; }
                 if (!u64(e + 8)) continue;
-                k = nr == NR_readv ? tty_read(p, f, u64(e), u64(e + 8)) : tty_write(p, f, u64(e), u64(e + 8));
+                {   int nb = f->nonblock;                          /* (some of it went out: the rest does not wait, or */
+                    if (total) f->nonblock = 1;                    /* the whole call would run again) */
+                    k = nr == NR_readv ? tty_read(p, f, u64(e), u64(e + 8)) : tty_write(p, f, u64(e), u64(e + 8));
+                    f->nonblock = nb;
+                }
                 if (IS_ERR(k) || (p->cpu.stop == AOI_STOP_RESTART)) { if (!total) r = k; break; }
                 total += k;
                 r = total;
+                if (k < u64(e + 8)) break;
                 if (nr == NR_readv) break;                         /* (a line at a time) */
             }
             break;
         }
         if (f->kind != AOI_FD_FILE && f->kind != AOI_FD_PIPE && f->kind != AOI_FD_INET) { r = err(L_ENOTCONN); break; }
         r = 0;
+        uint64_t all = 0, skip = nr == NR_writev ? p->th[p->cur].io_done : 0, s;
+        if (nr == NR_writev && f->kind != AOI_FD_FILE)
+            for (i = 0; i < a2; i++) { uint8_t e[16]; if (!get(p, a1 + i * 16, e, 16)) break; all += u64(e + 8); }
         for (i = 0; i < a2; i++) {
             uint8_t e[16];
             uint64_t base, len;
             int64_t k;
             if (!get(p, a1 + i * 16, e, 16)) { r = err(L_EFAULT); break; }
             base = u64(e); len = u64(e + 8);
+            s = skip < len ? skip : len; skip -= s; base += s; len -= s;   /* (a blocking writev goes on) */
             if (!len) continue;
-            k = xfer(p, f->host, base, len, nr == NR_readv, -1);
-            if (k == -L_EAGAIN && !total && f->kind != AOI_FD_FILE && !f->nonblock) {   /* (musl reads stdio with readv) */
-                r = block_and_retry(p, 1000000);
-                break;
-            }
+            k = (int64_t)seq_end(f, (uint64_t)xfer(p, f->host, base, len, nr == NR_readv, -1), nr == NR_readv);
             if (k < 0) { r = total ? total : (uint64_t)k; break; }
             total += (uint64_t)k;
             r = total;
             if ((uint64_t)k < len) break;
         }
+        if (f->kind == AOI_FD_FILE) break;
+        if (nr == NR_writev) r = io_more(p, f, r, all, 0, 4);
+        else if (r == err(L_EAGAIN) && !f->nonblock) r = io_block(p, f, 1);   /* (musl reads stdio with readv) */
+        else if (r == 0 && f->fifo && !f->nonblock && f->fifo == 1 + fifo_writers(f->host, 0)) r = block_and_retry(p, 5000000);
+        else if (!IS_ERR(r)) f->fifo = 0;
         break;
     }
     case NR_openat: {
@@ -5280,13 +5901,13 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
             p->input_pair = aoi_proc_pair(p, fdn, -1, 0);
             r = (uint64_t)fdn;
             break;
-        } else if (!strncmp(g, "/dev/dma_heap/", 14)) {           /* DMA-BUF heaps (the codecs' buffers) */
+        } else if (!p->linux_mode && !strncmp(g, "/dev/dma_heap/", 14)) {           /* DMA-BUF heaps (the codecs' buffers) */
             if ((hfd = open("/dev/null", O_RDWR | O_CLOEXEC)) < 0) { r = herr(); break; }
             if ((fdn = fd_new(p, hfd, g, 0)) < 0) { close(hfd); r = err(L_EMFILE); break; }
             p->fd[fdn].kind = AOI_FD_DMAHEAP;
             r = (uint64_t)fdn;
             break;
-        } else if (!strcmp(g, "/dev/binder") || !strcmp(g, "/dev/hwbinder") || !strcmp(g, "/dev/vndbinder")) {
+        } else if (!p->linux_mode && (!strcmp(g, "/dev/binder") || !strcmp(g, "/dev/hwbinder") || !strcmp(g, "/dev/vndbinder"))) {   /* (Android only) */
             if ((hfd = open("/dev/null", O_RDWR | O_CLOEXEC)) < 0) { r = herr(); break; }
             if ((fdn = fd_new(p, hfd, g, 0)) < 0) { close(hfd); r = err(L_EMFILE); break; }
             p->fd[fdn].kind = AOI_FD_BINDER;                        /* core/binder.c */
@@ -5296,11 +5917,17 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         } else {
             struct stat fs;
             to_host(p, g, h);
+            if (bind_ro(g) && ((a2 & 3) || (a2 & 01000) || ((a2 & 0100) && lstat(h, &fs)))) { r = err(L_EROFS); break; }
             if (!stat(h, &fs) && S_ISFIFO(fs.st_mode)) {           /* a FIFO (mknod): a pipe, never blocking the host */
-                if ((hfd = open(h, host_oflags(a2) | O_NONBLOCK | O_CLOEXEC)) < 0) { r = herr(); break; }
+                if ((hfd = open(h, host_oflags(a2) | O_NONBLOCK | O_CLOEXEC)) < 0) {
+                    r = errno == ENXIO && !(a2 & 04000) ? block_and_retry(p, 5000000) : herr();   /* no reader yet */
+                    break;
+                }
                 if ((fdn = fd_new(p, hfd, g, 0)) < 0) { close(hfd); r = err(L_EMFILE); break; }
                 p->fd[fdn].kind = AOI_FD_PIPE;
                 p->fd[fdn].nonblock = (a2 & 04000) != 0;
+                if (a2 & 3) fifo_writers(hfd, 1);                  /* (its reader's end of file counts from now) */
+                else if (!(a2 & 04000)) p->fd[fdn].fifo = 1 + fifo_writers(hfd, 0);
                 r = (uint64_t)fdn;
                 break;
             }
@@ -5330,7 +5957,15 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         for (fd = a0; fd <= last; fd++) {
             if (!(f = fd_get(p, fd))) continue;
             if (a2 & 4) { f->cloexec = 1; continue; }              /* CLOSE_RANGE_CLOEXEC */
-            if (fd > 2 || p->own_stdio || p->vf) { if (f->dir) closedir(f->dir); close(f->host); }
+            if (lx_nrl && f->kind == AOI_FD_FILE && !(p->vf && p->cur == p->vf->thread)) {
+                struct stat hs;
+                if (!fstat(f->host, &hs)) rl_release(PID(p), &hs);
+            }
+            {   int m;
+                struct aoi_tty *tt = f->kind == AOI_FD_PTM ? aoi_tty_of_host(f->host, &m) : NULL;
+                if (fd > 2 || f->host > 2 || p->own_stdio || p->vf) { if (f->dir) closedir(f->dir); close(f->host); }
+                if (tt) aoi_tty_master_closed(tt);
+            }
             if (f->kind == AOI_FD_EPOLL) epoll_unref(f->ep);
             if (f->kind == AOI_FD_EVENTFD) ev_ref(p, f, -1);
             if (f->kind == AOI_FD_DNS && f->peer >= 0) close(f->peer);
@@ -5343,8 +5978,15 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
     }
     case NR_close:
         if (!(f = fd_get(p, a0))) { r = err(L_EBADF); break; }
-        if (lx_nrl && f->kind == AOI_FD_FILE) { struct stat hs; if (!fstat(f->host, &hs)) rl_release(PID(p), &hs); }
-        if (a0 > 2 || p->own_stdio || p->vf) { if (f->dir) closedir(f->dir); close(f->host); }
+        if (lx_nrl && f->kind == AOI_FD_FILE && !(p->vf && p->cur == p->vf->thread)) { struct stat hs; if (!fstat(f->host, &hs)) rl_release(PID(p), &hs); }
+        {   int m;
+            struct aoi_tty *tt = f->kind == AOI_FD_PTM ? aoi_tty_of_host(f->host, &m) : NULL;
+            if (a0 > 2 || f->host > 2 || p->own_stdio || p->vf) {   /* (0-2 of the host are the embedder's) */
+                if (f->dir) closedir(f->dir);
+                close(f->host);
+            }
+            if (tt) aoi_tty_master_closed(tt);
+        }
         if (f->kind == AOI_FD_EPOLL) epoll_unref(f->ep);
         if (f->kind == AOI_FD_EVENTFD) ev_ref(p, f, -1);
         if (f->kind == AOI_FD_DNS && f->peer >= 0) close(f->peer);
@@ -5428,8 +6070,8 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
     }
     case NR_faccessat: case NR_faccessat2:
         if ((rc = at_path(p, sx32(a0), a1, 1, g))) { r = err(rc); break; }
-        if (!strcmp(g, "/dev/binder") || !strcmp(g, "/dev/hwbinder") || !strcmp(g, "/dev/vndbinder") ||
-            !strcmp(g, "/dev/dma_heap/system") || !strcmp(g, "/dev/dma_heap/system-uncached")) { r = 0; break; }
+        if (!p->linux_mode && (!strcmp(g, "/dev/binder") || !strcmp(g, "/dev/hwbinder") || !strcmp(g, "/dev/vndbinder") ||
+            !strcmp(g, "/dev/dma_heap/system") || !strcmp(g, "/dev/dma_heap/system-uncached"))) { r = 0; break; }
         if (p->linux_mode) {
             /* Linux mode: Linux's rules on the guest's modes, not the host's access(): an iOS
              * app's files are never executable for iOS (debconf's `test -x frontend`). Every
@@ -5441,6 +6083,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
             if (is_tty_path(g)) { r = 0; break; }
             to_host(p, g, h);
             if (stat(h, &st)) { r = herr(); break; }
+            if ((want & 2) && bind_ro(g)) { r = err(L_EROFS); break; }
             r = 0;
             if (uid == 0) {
                 if ((want & 1) && !S_ISDIR(st.st_mode) && !(st.st_mode & 0111)) r = err(L_EACCES);
@@ -5498,10 +6141,12 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         if (!(f = fd_get(p, a0))) { r = err(L_EBADF); break; }
         switch (a1) {
         case 0: case 1030: {                                       /* F_DUPFD(_CLOEXEC) */
-            int d = dup(f->host), n;
-            if (d < 0) { r = herr(); break; }
+            int d, n;
+            if (a2 >= AOI_PROC_FDS) { r = err(L_EINVAL); break; }
+            if ((d = dup(f->host)) < 0) { r = herr(); break; }
             if ((n = fd_new(p, d, f->path, (int)a2)) < 0) { close(d); r = err(L_EMFILE); break; }
             p->fd[n].kind = f->kind; p->fd[n].nonblock = f->nonblock; p->fd[n].seals = f->seals;
+            p->fd[n].fifo = f->fifo; p->fd[n].rcvto = f->rcvto; p->fd[n].sndto = f->sndto;
             p->fd[n].count = f->count; p->fd[n].tnext = f->tnext; p->fd[n].tint = f->tint; p->fd[n].tclock = f->tclock;
             p->fd[n].evid = f->evid; if (f->kind == AOI_FD_EVENTFD) ev_ref(p, f, 1);
             p->fd[n].pair = f->pair; p->fd[n].end = f->end; p->fd[n].ptype = f->ptype;
@@ -5592,7 +6237,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         if ((d = dup(f->host)) < 0) { r = herr(); break; }
         if (nr == NR_dup3) {
             struct aoi_proc_fd *t = &p->fd[a1];
-            if (t->used && (a1 > 2 || p->own_stdio || p->vf)) { if (t->dir) closedir(t->dir); close(t->host); }
+            if (t->used && (a1 > 2 || t->host > 2 || p->own_stdio || p->vf)) { if (t->dir) closedir(t->dir); close(t->host); }
             /* fds 0-2: the guest's own host fd, never dup2 onto the host's 0-2 (they are
              * the whole iOS process's, and the app's log may be one); the one they had
              * is the embedder's and stays open */
@@ -5601,6 +6246,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
             t->used = 1; t->host = d; t->dir = NULL; t->kind = f->kind; t->nonblock = f->nonblock;
             t->pair = f->pair; t->end = f->end; t->ptype = f->ptype; t->seals = f->seals;
             t->count = f->count; t->sem = f->sem; t->evid = f->evid; t->cloexec = 0;
+            t->fifo = f->fifo; t->rcvto = f->rcvto; t->sndto = f->sndto;
             if (f->kind == AOI_FD_EVENTFD) ev_ref(p, f, 1);
             if ((t->ep = f->ep)) f->ep->refs++;
             join(t->path, AOI_PATH, "", f->path);
@@ -5608,6 +6254,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         } else {
             if ((n = fd_new(p, d, f->path, 0)) < 0) { close(d); r = err(L_EMFILE); break; }
             p->fd[n].kind = f->kind; p->fd[n].nonblock = f->nonblock; p->fd[n].seals = f->seals;
+            p->fd[n].fifo = f->fifo; p->fd[n].rcvto = f->rcvto; p->fd[n].sndto = f->sndto;
             p->fd[n].count = f->count; p->fd[n].tnext = f->tnext; p->fd[n].tint = f->tint; p->fd[n].tclock = f->tclock;
             p->fd[n].evid = f->evid; if (f->kind == AOI_FD_EVENTFD) ev_ref(p, f, 1);
             p->fd[n].pair = f->pair; p->fd[n].end = f->end; p->fd[n].ptype = f->ptype;
@@ -5697,6 +6344,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         if ((rc = at_path(p, sx32(a0), a1, !(a3 & 0x100), g))) { r = err(rc); break; }
         to_host(p, g, h);
         if ((a3 & 0x100) && !lstat(h, &st) && S_ISLNK(st.st_mode)) { r = err(L_ENOTSUP); break; }
+        if (bind_ro(g)) { r = err(L_EROFS); break; }
         r = lx_chmod(p, -1, h, (mode_t)a2 & 07777) ? herr() : 0;
         break;
     }
@@ -5733,13 +6381,26 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
     case NR_epoll_ctl:
         if (!(f = fd_get(p, a0)) || f->kind != AOI_FD_EPOLL) { r = err(f ? L_EINVAL : L_EBADF); break; }
         r = sys_epoll_ctl(p, f, (int)a1, (int)a2, a3);
+        if (!r) p->self_wake = 1;                                  /* (a thread that waits on the set looks at it again) */
         break;
     case NR_epoll_pwait:
         if (!(f = fd_get(p, a0)) || f->kind != AOI_FD_EPOLL) { r = err(f ? L_EINVAL : L_EBADF); break; }
-        r = sys_epoll_pwait(p, f, a1, (int)a2, (int)a3);
+        r = masked_wait(p, a4, sys_epoll_pwait(p, f, a1, (int)a2, (int)a3));
         break;
+    case 441: {                                                    /* epoll_pwait2: the timeout a timespec (opencode, Bun) */
+        int ms = -1;
+        if (!(f = fd_get(p, a0)) || f->kind != AOI_FD_EPOLL) { r = err(f ? L_EINVAL : L_EBADF); break; }
+        if (a3) {
+            int64_t ts[2];
+            if (!get(p, a3, ts, 16)) { r = err(L_EFAULT); break; }
+            if (ts[0] < 0 || ts[1] < 0 || ts[1] >= 1000000000) { r = err(L_EINVAL); break; }
+            ms = ts[0] > 2000000 ? 2000000000 : (int)(ts[0] * 1000 + (ts[1] + 999999) / 1000000);
+        }
+        r = masked_wait(p, a4, sys_epoll_pwait(p, f, a1, (int)a2, ms));
+        break;
+    }
     case NR_ppoll:
-        r = sys_ppoll(p, a0, a1, a2);
+        r = masked_wait(p, a3, sys_ppoll(p, a0, a1, a2));
         break;
     case NR_pipe2: {                                               /* host pipe, non-blocking underneath */
         int hp[2], n0, n1;
@@ -5799,8 +6460,19 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         }
         if (p->linux_mode && f->kind == AOI_FD_SOCKET && f->ptype == 2 && nr == NR_sendto) { r = err(L_ENOTCONN); break; }
         if (f->kind != AOI_FD_PIPE && f->kind != AOI_FD_DNS) { r = err(L_ENOTSOCK); break; }
-        r = a2 ? (uint64_t)xfer(p, f->host, a1, a2, nr == NR_recvfrom, -1) : 0;
-        if (r == err(L_EAGAIN) && !f->nonblock && !(a3 & 0x40)) r = block_and_retry(p, 1000000);   /* MSG_DONTWAIT */
+        if (nr == NR_sendto || (a3 & 0x102) == 0x100) {            /* all of it (MSG_WAITALL) */
+            uint64_t done = p->th[p->cur].io_done;
+            int rd = nr == NR_recvfrom;
+            r = !a2 ? 0 : io_more(p, f, seq_end(f, (uint64_t)xfer(p, f->host, a1 + done, a2 - done, rd, -1), rd),
+                                  rd && f->ptype != 1 ? 1 : a2, a3, rd ? 1 : 4);
+        } else if (a3 & 2) {                                       /* MSG_PEEK: the bytes stay */
+            ssize_t k = recv(f->host, net_buf, a2 < sizeof net_buf ? (size_t)a2 : sizeof net_buf, MSG_PEEK);
+            r = k < 0 ? seq_end(f, herr(), 1) : k && !put(p, a1, net_buf, (uint64_t)k) ? err(L_EFAULT) : (uint64_t)k;
+            if (r == err(L_EAGAIN) && !f->nonblock && !(a3 & 0x40)) r = io_block(p, f, 1);
+        } else {
+            r = a2 ? seq_end(f, (uint64_t)xfer(p, f->host, a1, a2, 1, -1), 1) : 0;
+            if (r == err(L_EAGAIN) && !f->nonblock && !(a3 & 0x40)) r = io_block(p, f, 1);   /* MSG_DONTWAIT */
+        }
         if (nr == NR_recvfrom && a5 && (int64_t)r >= 0) { uint32_t z = 0; put(p, a5, &z, 4); }   /* *addrlen = 0 */
         break;
     }
@@ -5930,26 +6602,31 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         if (p->vf && p->cur == p->vf->thread) {                    /* a vfork child (subprocess, posix_spawn): */
             if (p->vf->pgid == p->vf->pid) { r = err(L_EPERM); break; }   /* its own session, not the parent's */
             p->vf->sid = p->vf->pgid = p->vf->pid;
+            p->ctty = -1;                                          /* no terminal: ssh and git ask elsewhere */
             r = (uint64_t)p->vf->pid;
             break;
         }
         if (p->pgid == p->pid) { r = err(L_EPERM); break; }
         p->sid = p->pgid = p->pid;
+        p->ctty = -1;
         r = (uint64_t)p->pid;
         break;
     case NR_fchmod:
         if (!(f = fd_get(p, a0))) { r = err(L_EBADF); break; }
+        if (f->kind == AOI_FD_FILE && bind_ro(f->path)) { r = err(L_EROFS); break; }
         r = lx_chmod(p, f->host, NULL, (mode_t)a1 & 07777) ? herr() : 0;
         break;
     case NR_fchmodat:
         if ((rc = at_path(p, sx32(a0), a1, 1, g))) { r = err(rc); break; }
         if (p->linux_mode && is_tty_path(g)) { r = tty_of_path(p, g) ? 0 : err(L_ENOENT); break; }   /* a terminal */
         to_host(p, g, h);
+        if (bind_ro(g)) { r = err(L_EROFS); break; }
         r = lx_chmod(p, -1, h, (mode_t)a2 & 07777) ? herr() : 0;
         break;
     case NR_fchown: case NR_fchownat:                              /* the guest owner: see meta_set */
         if (nr == NR_fchown) {
             if (!(f = fd_get(p, a0))) { r = err(L_EBADF); break; }
+            if (f->kind == AOI_FD_FILE && bind_ro(f->path)) { r = err(L_EROFS); break; }
             r = !p->linux_mode || f->kind != AOI_FD_FILE ? 0 : lx_chown(f->host, NULL, (uint32_t)a1, (uint32_t)a2) ? herr() : 0;
             break;
         }
@@ -5958,6 +6635,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
             int nofollow = (a4 & 0x100) != 0;
             if ((a4 & 0x1000) && gstr(p, a1, e0, 2) && !e0[0]) {   /* AT_EMPTY_PATH */
                 if (!(f = fd_get(p, a0))) { r = err(L_EBADF); break; }
+                if (f->kind == AOI_FD_FILE && bind_ro(f->path)) { r = err(L_EROFS); break; }
                 r = !p->linux_mode || f->kind != AOI_FD_FILE ? 0 : lx_chown(f->host, NULL, (uint32_t)a2, (uint32_t)a3) ? herr() : 0;
                 break;
             }
@@ -5968,6 +6646,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
             }
             to_host(p, g, h);
             if (lstat(h, &st)) { r = herr(); break; }
+            if (bind_ro(g)) { r = err(L_EROFS); break; }
             if (!p->linux_mode || (nofollow && S_ISLNK(st.st_mode))) { r = 0; break; }
             r = lx_chown(-1, h, (uint32_t)a2, (uint32_t)a3) ? herr() : 0;
         }
@@ -5975,6 +6654,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
     case NR_mkdirat:
         if ((rc = at_path(p, sx32(a0), a1, 0, g))) { r = err(rc); break; }
         to_host(p, g, h);
+        if (bind_ro(g)) { r = err(!lstat(h, &st) ? L_EEXIST : L_EROFS); break; }   /* (mkdir -p goes on) */
         if (!p->linux_mode) { r = mkdir(h, (mode_t)(a2 & 07777)) ? herr() : 0; break; }
         {
             mode_t m = (mode_t)(a2 & 07777) & ~(mode_t)p->umask;
@@ -5985,13 +6665,22 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
     case NR_unlinkat:
         if ((rc = at_path(p, sx32(a0), a1, 0, g))) { r = err(rc); break; }
         to_host(p, g, h);
+        if (bind_top(g)) { r = err((a2 & 0x200) ? L_EBUSY : L_EISDIR); break; }
+        if (bind_ro(g)) { r = err(L_EROFS); break; }
         r = ((a2 & 0x200) ? rmdir(h) : unlink(h)) ? herr() : 0;   /* AT_REMOVEDIR */
+        if (r == err(L_EPERM) && !(a2 & 0x200)) {                  /* a directory: Linux says EISDIR (Darwin EPERM), */
+            struct stat ds;                                        /* which rm -r style code looks for to rmdir */
+            if (!lstat(h, &ds) && S_ISDIR(ds.st_mode)) r = err(L_EISDIR);   /* instead (opencode's lock directories) */
+        }
         break;
     case NR_renameat: case NR_renameat2: {
         char g2[AOI_PATH], h2[AOI_PATH];
         if (nr == NR_renameat2 && a4) { r = err(L_EINVAL); break; }
         if ((rc = at_path(p, sx32(a0), a1, 0, g)) || (rc = at_path(p, sx32(a2), a3, 0, g2))) { r = err(rc); break; }
         to_host(p, g, h); to_host(p, g2, h2);
+        if (bind_top(g) || bind_top(g2)) { r = err(L_EBUSY); break; }
+        if (bind_apart(g, g2)) { r = err(L_EXDEV); break; }        /* (mv copies then, as between two disks) */
+        if (bind_ro(g)) { r = err(L_EROFS); break; }
         r = rename(h, h2) ? herr() : 0;
         break;
     }
@@ -6000,19 +6689,23 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         if (!gstr(p, a0, target, sizeof target)) { r = err(L_EFAULT); break; }
         if ((rc = at_path(p, sx32(a1), a2, 0, g))) { r = err(rc); break; }
         to_host(p, g, h);
+        if (bind_ro(g)) { r = err(L_EROFS); break; }
         r = symlink(target, h) ? herr() : 0;                       /* target stays a guest path */
         break;
     }
     case NR_linkat: {
         char g2[AOI_PATH], h2[AOI_PATH];
-        if ((rc = at_path(p, sx32(a0), a1, 0, g)) || (rc = at_path(p, sx32(a2), a3, 0, g2))) { r = err(rc); break; }
+        if ((rc = at_path(p, sx32(a0), a1, (a4 & 0x400) != 0, g)) || (rc = at_path(p, sx32(a2), a3, 0, g2))) { r = err(rc); break; }
         to_host(p, g, h); to_host(p, g2, h2);
-        r = link(h, h2) ? herr() : 0;
+        if (bind_apart(g, g2)) { r = err(L_EXDEV); break; }
+        if (bind_ro(g)) { r = err(L_EROFS); break; }
+        r = linkat(AT_FDCWD, h, AT_FDCWD, h2, 0) ? herr() : 0;     /* (Darwin's link follows a symlink) */
         break;
     }
     case 45:                                                       /* truncate(path, length) */
-        if ((rc = at_path(p, -100, a0, 0, g))) { r = err(rc); break; }
+        if ((rc = at_path(p, -100, a0, 1, g))) { r = err(rc); break; }
         to_host(p, g, h);
+        if (bind_ro(g)) { r = err(L_EROFS); break; }
         r = truncate(h, (off_t)a1) ? herr() : 0;
         break;
     case NR_ftruncate:
@@ -6022,6 +6715,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
     case 33:                                                       /* mknodat(dirfd, path, mode, dev): FIFOs */
         if ((rc = at_path(p, sx32(a0), a1, 0, g))) { r = err(rc); break; }
         to_host(p, g, h);
+        if (bind_ro(g)) { r = err(L_EROFS); break; }
         if ((a2 & 0170000) == 0010000) r = mkfifo(h, (mode_t)(a2 & 07777)) ? herr() : 0;
         else if ((a2 & 0170000) == 0100000 || !(a2 & 0170000)) {   /* a regular file */
             int d = open(h, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, (mode_t)(a2 & 07777));
@@ -6067,17 +6761,20 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         if (!a1) {                                                 /* futimens */
             if (!(f = fd_get(p, a0))) { r = err(L_EBADF); break; }
             if (f->kind != AOI_FD_FILE) { r = 0; break; }
+            if (bind_ro(f->path)) { r = err(L_EROFS); break; }
             r = futimens(f->host, a2 ? ts : NULL) ? herr() : 0;
         } else {
             char e0[2];
             if ((a3 & 0x1000) && gstr(p, a1, e0, 2) && !e0[0]) {   /* AT_EMPTY_PATH */
                 if (!(f = fd_get(p, a0))) { r = err(L_EBADF); break; }
+                if (f->kind == AOI_FD_FILE && bind_ro(f->path)) { r = err(L_EROFS); break; }
                 r = f->kind != AOI_FD_FILE ? 0 : futimens(f->host, a2 ? ts : NULL) ? herr() : 0;
                 break;
             }
             if ((rc = at_path(p, sx32(a0), a1, !(a3 & 0x100), g))) { r = err(rc); break; }
             if (p->linux_mode && (is_tty_path(g) || !strncmp(g, "/proc/", 6) || !strncmp(g, "/dev/", 5))) { r = 0; break; }
             to_host(p, g, h);
+            if (bind_ro(g)) { r = err(L_EROFS); break; }
             r = utimensat(AT_FDCWD, h, a2 ? ts : NULL, (a3 & 0x100) ? AT_SYMLINK_NOFOLLOW : 0) ? herr() : 0;
         }
         if (r == err(L_EPERM)) r = 0;                              /* (a host file it may not touch: as before) */
@@ -6209,6 +6906,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         break;
     case NR_munmap:
         if (p->nshm) shm_sync(p, a0, up(a1, PAGE), 1);
+        if (p->nfview) fview_drop(p, a0, up(a1, PAGE));
         r = (uint64_t)(int64_t)aoi_vm_unmap(&p->vm, a0, a1);
         if (!r) {                                                  /* a shared mapping's pad, around it */
             uint64_t s0 = down(a0, PAGE), e0 = up(a0 + a1, PAGE), x;
@@ -6229,11 +6927,14 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         break;
     case NR_mremap: {                                              /* move-and-copy */
         uint64_t na, keep, prot0;
+        if (p->nfview) fview_drop(p, a0, up(a1 ? a1 : 1, PAGE));
         int fixed = (a3 & 2) != 0;                                 /* MREMAP_FIXED: new address in x4 */
         if (a0 % PAGE || (fixed && (a4 % PAGE || !(a3 & 1)))) { r = err(L_EINVAL); break; }
         if (!mapped(p, a0, a1 ? a1 : 1)) { r = err(L_EFAULT); break; }
         if (!fixed && a2 <= a1) {                                  /* shrink in place */
+            if (!a2) { r = err(L_EINVAL); break; }
             if (up(a2, PAGE) < up(a1, PAGE)) {
+                if (p->nshm) shm_sync(p, a0 + up(a2, PAGE), up(a1, PAGE) - up(a2, PAGE), 1);
                 aoi_vm_unmap(&p->vm, a0 + up(a2, PAGE), up(a1, PAGE) - up(a2, PAGE));
                 aoi_aot_unmapped(p, a0 + up(a2, PAGE), up(a1, PAGE) - up(a2, PAGE));
             }
@@ -6273,6 +6974,27 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         }
         if (fixed && a4 < a0 + up(a1, PAGE) && a0 < a4 + up(a2, PAGE)) { r = err(L_EINVAL); break; }
         prot0 = p->vm.prot[a0 / PAGE] & 7;
+        {                                                          /* a shared mapping of a file: the file mapped again */
+            int s;                                                 /* (what is written there still reaches it) */
+            for (s = 0; s < p->nshm && !(a0 >= p->shm[s].addr && a0 + a1 <= p->shm[s].addr + p->shm[s].len); s++) {}
+            if (s < p->nshm) {
+                struct aoi_proc_fd *mf = calloc(1, sizeof *mf);
+                uint64_t off = p->shm[s].off + (a0 - p->shm[s].addr);
+                if (!mf) { r = err(L_ENOMEM); break; }
+                mf->kind = AOI_FD_FILE;
+                aoi_proc_where(p, a0, mf->path, sizeof mf->path);
+                if ((mf->host = dup(p->shm[s].fd)) < 0) { free(mf); r = err(L_ENOMEM); break; }
+                shm_sync(p, a0, a1, 0);
+                na = sys_mmap_f(p, fixed ? a4 : 0, a2, (int)prot0, 1 | (fixed ? 0x10 : 0), -1, off, mf);
+                close(mf->host); free(mf);
+                if (IS_ERR(na)) { r = na; break; }
+                shm_sync(p, a0, up(a1, PAGE), 1);
+                aoi_vm_unmap(&p->vm, a0, a1);
+                aoi_aot_unmapped(p, a0, a1);
+                r = na;
+                break;
+            }
+        }
         na = aoi_vm_map(&p->vm, fixed ? a4 : 0, a2, AOI_PROT_R | AOI_PROT_W, fixed);
         if (IS_ERR(na)) { r = na; break; }
         if (fixed) aoi_aot_unmapped(p, na, a2);
@@ -6502,6 +7224,35 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
             for (i = 0; i < AOI_PROC_THREADS && (uint64_t)moved < a3; i++)
                 if (p->th[i].state == AOI_T_FUTEX && p->th[i].futex_addr == addr) { p->th[i].futex_addr = addr2; moved++; }
             r = (uint64_t)(woken + moved);
+        } else if (op == 5) {                                      /* WAKE_OP (Qt's wait conditions) */
+            /* The word at uaddr2 changes by the encoded op (atomically, on the host memory);
+             * up to a2 waiters on uaddr wake, and up to a3 on uaddr2 if its old value passes
+             * the encoded compare. */
+            uint64_t addr2 = a4 & 0x00ffffffffffffffULL;
+            uint32_t v3 = (uint32_t)a5, o = (v3 >> 28) & 7, cmp = (v3 >> 24) & 15, old, nv;
+            int32_t oparg = (int32_t)(v3 << 8) >> 20, cmparg = (int32_t)(v3 << 20) >> 20, so;
+            uint8_t *hp = (addr2 & 3) ? NULL : aoi_vm_ptr(&p->vm, addr2, 4, AOI_PROT_R | AOI_PROT_W);
+            uint32_t *wp = (uint32_t *)(void *)hp;
+            int n1 = (int)(a2 > 0x7fffffff ? 0x7fffffff : a2), n2 = (int)(a3 > 0x7fffffff ? 0x7fffffff : a3), woken, ok;
+            if (!wp) { r = err(L_EFAULT); break; }
+            if ((v3 >> 28) & 8) oparg = (oparg & 31) ? 1 << (oparg & 31) : 1;
+            if (o > 4 || cmp > 5) { r = err(L_ENOSYS); break; }
+            old = __atomic_load_n(wp, __ATOMIC_SEQ_CST);
+            do {
+                nv = o == 0 ? (uint32_t)oparg : o == 1 ? old + (uint32_t)oparg : o == 2 ? old | (uint32_t)oparg
+                   : o == 3 ? old & ~(uint32_t)oparg : old ^ (uint32_t)oparg;
+            } while (!__atomic_compare_exchange_n(wp, &old, nv, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST));
+            so = (int32_t)old;
+            ok = cmp == 0 ? so == cmparg : cmp == 1 ? so != cmparg : cmp == 2 ? so < cmparg
+               : cmp == 3 ? so <= cmparg : cmp == 4 ? so > cmparg : so >= cmparg;
+            woken = futex_wake(p, addr, n1, ~0u);
+            if (!(a1 & 128) && woken < n1) woken += futex_wake_shared(p, addr, n1 - woken, ~0u);
+            if (ok) {
+                int w2 = futex_wake(p, addr2, n2, ~0u);
+                if (!(a1 & 128) && w2 < n2) w2 += futex_wake_shared(p, addr2, n2 - w2, ~0u);
+                woken += w2;
+            }
+            r = (uint64_t)woken;
         } else if (op == 6 || op == 13 || op == 8 || op == 7) {     /* LOCK_PI, LOCK_PI2, TRYLOCK_PI, UNLOCK_PI */
             /* Priority-inheriting mutexes (APR's process-shared ones: httpd). The word holds the
              * owner's tid (and FUTEX_WAITERS); it may be in memory shared with other processes,
@@ -6926,7 +7677,9 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         uint64_t total = 0, off = 0;
         int ok = 1;
         if (!in || !out) { r = err(L_EBADF); break; }
-        if (in->kind != AOI_FD_FILE) { r = err(L_EINVAL); break; }
+        if (in->kind != AOI_FD_FILE || (out->kind != AOI_FD_FILE && out->kind != AOI_FD_PIPE && out->kind != AOI_FD_INET)) {
+            r = err(L_EINVAL); break;                              /* (a terminal: the program writes it itself) */
+        }
         if (a2 && !get(p, a2, &off, 8)) { r = err(L_EFAULT); break; }
         while (total < a3) {
             size_t want = a3 - total < sizeof buf ? (size_t)(a3 - total) : sizeof buf;
@@ -6939,7 +7692,12 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
                 w += k;
             }
             total += (uint64_t)w;
-            if (w < n) { if (!a2) lseek(in->host, (off_t)(w - n), SEEK_CUR); if (!total) { ok = 0; r = herr(); } break; }
+            if (w < n) {
+                uint64_t e = herr();
+                if (!a2) lseek(in->host, (off_t)(w - n), SEEK_CUR);
+                if (!total) { ok = 0; r = e == err(L_EAGAIN) && !out->nonblock ? io_block(p, out, 4) : e; }
+                break;
+            }
         }
         if (!ok) break;
         if (a2) { off += total; put(p, a2, &off, 8); }
@@ -6955,6 +7713,8 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         ssize_t n, w = 0;
         size_t want;
         if (!in || !out || fstat(in->host, &si) || fstat(out->host, &so)) { r = err(L_EBADF); break; }
+        if ((in->kind != AOI_FD_FILE && in->kind != AOI_FD_PIPE && in->kind != AOI_FD_INET) ||
+            (out->kind != AOI_FD_FILE && out->kind != AOI_FD_PIPE && out->kind != AOI_FD_INET)) { r = err(L_EINVAL); break; }
         hin = fcntl(in->host, F_GETFL); hout = fcntl(out->host, F_GETFL);
         if ((hin & O_ACCMODE) == O_WRONLY || (hout & O_ACCMODE) == O_RDONLY) { r = err(L_EBADF); break; }
         pin = S_ISFIFO(si.st_mode); pout = S_ISFIFO(so.st_mode);
@@ -6967,7 +7727,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         if (a4 < want) want = (size_t)a4;
         n = a1 ? pread(in->host, buf, want, (off_t)oin) : read(in->host, buf, want);
         if (n < 0) {
-            if (errno == EAGAIN) r = (in->nonblock || (a5 & 2)) ? err(L_EAGAIN) : block_and_retry(p, 1000000);
+            if (errno == EAGAIN) r = (in->nonblock || (a5 & 2)) ? err(L_EAGAIN) : io_block(p, in, 1);
             else r = herr();
             break;
         }
@@ -7088,6 +7848,10 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
     }
     case 72:                                                       /* pselect6 */
         r = sys_pselect(p, a0, a1, a2, a3, a4);
+        if (a5) {                                                  /* {mask, its size} */
+            uint64_t m[2];
+            if (get(p, a5, m, 16)) r = masked_wait(p, m[0], r);
+        }
         break;
     case 158: {                                                    /* getgroups: just the process's group */
         uint32_t gid = p->linux_mode ? p->cred[4] : p->uid;
@@ -7101,7 +7865,7 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
         uint64_t m;
         if (!get(p, a0, &m, 8)) { r = err(L_EFAULT); break; }
         m &= ~UNBLOCKABLE;
-        if (t->pending & ~m) {                                     /* a signal it lets through: its handler runs, */
+        if (lets_through(p, m)) {                                  /* a signal it lets through: its handler runs, */
             if (!t->susp) { t->susp_old = t->sigmask; t->susp = 1; }   /* then the old mask comes back */
             t->sigmask = m;
             c->stop = AOI_STOP_YIELD;
@@ -7215,7 +7979,16 @@ uint64_t aoi_proc_syscall(struct aoi_cpu *c)
     if ((int64_t)r >= 0 && (nr == NR_write || nr == NR_pwrite64 || nr == NR_writev || nr == NR_sendto ||
         nr == NR_sendmsg || nr == NR_close || nr == 129 || nr == 130 || nr == 131 || nr == 93 || nr == 94))
         aoi_wake_seq++;                                            /* write, close, kill/tkill/tgkill, exit: a waiter may go on */
+#else
+    if (p->linux_mode && (int64_t)r > 0 && (nr == NR_write || nr == NR_writev || nr == NR_sendto || nr == NR_sendmsg)) {
+        struct aoi_proc_fd *w = fd_get(p, a0);
+        if (w && (w->kind == AOI_FD_PIPE || w->kind == AOI_FD_EVENTFD)) p->self_wake = 1;   /* its own waiting threads: at the next turn */
+    }
 #endif
+    if (c->stop != AOI_STOP_RESTART) {                             /* (what only the retries of a call carry over) */
+        struct aoi_thread *t = &p->th[p->cur];
+        t->poll_deadline = 0; t->io_done = 0; t->hot = 0;
+    } else if (io) p->io_seq--;                                    /* (it only waits: nothing was read or written) */
     if (c->stop != AOI_STOP_RESTART) trace_sys(p, nr, r);       /* a blocked retry is not a result */
     return r;
 }

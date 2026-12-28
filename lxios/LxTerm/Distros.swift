@@ -45,8 +45,45 @@ struct Distro: Identifiable, Hashable {
 
     func remove() {
         if builtIn { Distro.debianRemoved = true }
-        try? FileManager.default.removeItem(at: root)
-        try? FileManager.default.removeItem(at: tmpRoot)
+        for u in [root, tmpRoot, aside("old"), aside("gone")] { Distro.discard(u) }
+    }
+
+    /// Deleted: out of the way at once, its many files in the background (or at the next start).
+    static func discard(_ u: URL) {
+        let fm = FileManager.default
+        guard (try? fm.attributesOfItem(atPath: u.path)) != nil else { return }
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let t = dir.appendingPathComponent(trash + UUID().uuidString, isDirectory: true)
+        do { try fm.moveItem(at: u, to: t) } catch { try? fm.removeItem(at: u); return }
+        bin.async { try? fm.removeItem(at: t) }
+    }
+    private static let trash = ".trash-"
+    private static let bin = DispatchQueue(label: "pocketdistro.bin", qos: .utility)
+    /// Waits until what was deleted has given its room back (not on the main thread).
+    static func binEmptied() { bin.sync(flags: []) {} }
+
+    /// The copy that was replaced: "old" while its /root and /home are still to be moved over
+    /// (Repair), "gone" when it only has to be deleted.
+    private func aside(_ what: String) -> URL { tmpRoot.deletingLastPathComponent().appendingPathComponent(".\(id)-\(what)", isDirectory: true) }
+
+    /// A Repair that was cut off (the app ended in the middle): finished, before anything uses the
+    /// distribution. The person's files are in one of the two copies all the time.
+    func finishRepair() {
+        let fm = FileManager.default, old = aside("old")
+        if fm.fileExists(atPath: old.path) {
+            if !fm.fileExists(atPath: root.path) { try? fm.moveItem(at: old, to: root) }
+            else if Distro.moveUserFiles(from: old, to: root) { try? fm.moveItem(at: old, to: aside("gone")) }
+        }
+        let gone = aside("gone")
+        if fm.fileExists(atPath: gone.path) { DispatchQueue.global(qos: .utility).async { try? fm.removeItem(at: gone) } }
+    }
+
+    /// Before anything looks at what is installed: a Repair that ended between its two moves
+    /// left no distribution at its place, only the old one beside it.
+    static func finishRepairs() {
+        for d in all { d.finishRepair() }
+        let left = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).filter { $0.hasPrefix(trash) }
+        if !left.isEmpty { bin.async { for n in left { try? FileManager.default.removeItem(at: dir.appendingPathComponent(n)) } } }
     }
 
     /// Where a new copy is put together before it replaces `root` (a half-done download never
@@ -96,32 +133,36 @@ struct Distro: Identifiable, Hashable {
     func install(keepUserFiles: Bool = false, progress: @escaping @Sendable (Double) -> Void) async throws {
         let fm = FileManager.default
         let tmpRoot = tmpRoot
+        let bg = await BackgroundTime("distribution")
+        defer { Task { @MainActor in bg.end() } }
+        finishRepair()
         try? fm.removeItem(at: tmpRoot)
         try fm.createDirectory(at: tmpRoot, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: tmpRoot) }
         let image: String
         if builtIn {                                               // Debian again, from the app
             guard let tarball = Bundle.main.path(forResource: "rootfs-debian", ofType: "tar.gz") else { throw Failure.unpack("rootfs-debian.tar.gz") }
-            var files: UInt = 0
-            if let err = lx_unpack(tarball, tmpRoot.path, &files, nil, nil) { throw Failure.unpack(String(cString: err)) }
+            if let err = Archives.untar(tarball, tmpRoot.path, { progress(0.95 * $0) }) { throw Failure.unpack(err) }
             image = "debian (included in the app)\n"
         } else if repo == "archlinuxarm" {                          // its own repositories (Pacstrap.swift)
             try await Pacstrap.install(into: tmpRoot, progress: progress)
             image = "archlinuxarm (packages from its repositories)\n"
         } else {
             let reg = Registry(repo: repo)
+            defer { reg.close() }
             try await reg.login()
             let manifest = try await reg.arm64Manifest(tag: tag)
             let total = max(1, manifest.layers.reduce(0) { $0 + $1.size })
+            try ProgramInstaller.needSpace(4 * total)
             var done: Int64 = 0
             for layer in manifest.layers {
                 guard layer.mediaType.hasSuffix("gzip") else { throw Failure.format(layer.mediaType) }
                 let base = done
-                let file = try await reg.blob(layer.digest) { got in progress(0.9 * Double(base + got) / Double(total)) }
+                let file = try await reg.blob(layer.digest) { got in progress(0.95 * (Double(base) + 0.7 * Double(got)) / Double(total)) }
                 defer { try? fm.removeItem(at: file) }
                 guard try Distro.sha256(file) == layer.digest else { throw Failure.digest(String(layer.digest.prefix(19))) }
+                try Distro.unpack(file, into: tmpRoot) { f in progress(0.95 * (Double(base) + (0.7 + 0.3 * f) * Double(layer.size)) / Double(total)) }
                 done += layer.size
-                try Distro.unpack(file, into: tmpRoot)
                 Distro.applyWhiteouts(tmpRoot)
             }
             image = "\(repo):\(tag) \(manifest.digest)\n"
@@ -132,12 +173,17 @@ struct Distro: Identifiable, Hashable {
         Distro.installServiceTools(tmpRoot)
         guard await Distro.shellStarts(in: tmpRoot) else { throw Failure.noStart }
         try Task.checkCancellation()
-        if keepUserFiles { Distro.moveUserFiles(from: root, to: tmpRoot) }
-        try? fm.removeItem(at: root)
-        try fm.moveItem(at: tmpRoot, to: root)
+        // Complete before it takes the old one's place, and nothing of the old one is deleted before
+        // that; from here on it is not stopped (finishRepair goes on if the app ends).
+        try Data(image.utf8).write(to: tmpRoot.appendingPathComponent(".lxterm-image"))
+        fm.createFile(atPath: tmpRoot.appendingPathComponent(".lxterm-ok").path, contents: nil)
+        let old = aside(keepUserFiles ? "old" : "gone")
+        try? fm.removeItem(at: aside("gone"))
+        if fm.fileExists(atPath: root.path) { try fm.moveItem(at: root, to: old) }
+        do { try fm.moveItem(at: tmpRoot, to: root) } catch { try? fm.moveItem(at: old, to: root); throw error }
+        finishRepair()
         lx_engine_prepare_root(root.path)
-        try Data(image.utf8).write(to: root.appendingPathComponent(".lxterm-image"))
-        fm.createFile(atPath: okFile.path, contents: nil)
+        if keepUserFiles, fm.fileExists(atPath: old.path) { throw Failure.unpack(String(localized: "Your files could not be moved into the new copy. They are kept; start Pocket Distro again to finish.")) }
         if builtIn { Distro.debianRemoved = false }
         progress(1)
     }
@@ -168,11 +214,105 @@ struct Distro: Identifiable, Hashable {
             try? fm.removeItem(at: journal)
             try? fm.createSymbolicLink(atPath: journal.path, withDestinationPath: "systemctl")
         }
+        // notify (an iPhone notification), pbcopy (the iPhone's clipboard): through the terminal,
+        // so they work over ssh too; a program of the same name the person put there stays
+        var helpers: [(String, String)] = [
+            ("notify", "#!/bin/sh\n# Pocket Distro: an iPhone notification when the app is in the background. notify \"build done\"\n"
+                + "msg=\"${*:-Done}\"\nprintf '\\033]9;%s\\007' \"$msg\" > /dev/tty 2>/dev/null || printf '\\033]9;%s\\007' \"$msg\"\n"),
+            ("pbcopy", "#!/bin/sh\n# Pocket Distro: standard input to the iPhone's clipboard. echo hi | pbcopy\n"
+                + "d=$(base64 | tr -d '\\n')\nprintf '\\033]52;c;%s\\007' \"$d\" > /dev/tty 2>/dev/null || printf '\\033]52;c;%s\\007' \"$d\"\n"),
+            ("pbpaste", "#!/bin/sh\n# Pocket Distro: the iPhone's clipboard to standard output. pbpaste > notes.txt\n"
+                + "[ -t 0 ] || exec < /dev/tty\nold=$(stty -g 2>/dev/null); stty -echo -icanon min 1 2>/dev/null\n"   // (-icanon: a line may be longer than 4 KB)
+                + ": > /tmp/.lxterm-asks\nprintf '\\033]777;pbpaste\\007' > /dev/tty\nIFS= read -r line\n{ [ -n \"$old\" ] && stty \"$old\" 2>/dev/null; } || stty echo 2>/dev/null\n"
+                + "printf '%s' \"$line\" | base64 -d\n"),
+            ("xdg-open", "#!/bin/sh\n# Pocket Distro: a link opened on the iPhone (a server in Linux in the app, anything else in Safari)\n"
+                + "case \"$1\" in http://*|https://*) : > /tmp/.lxterm-asks; printf '\\033]777;open;%s\\007' \"$1\" > /dev/tty 2>/dev/null || printf '\\033]777;open;%s\\007' \"$1\" ;;\n"
+                + "*) echo \"Pocket Distro opens web links (http, https): $1\" >&2; exit 1 ;; esac\n"),
+        ]
+        // graphical programs need a display, which iOS does not give: a word instead of a crash
+        // (--headless goes to the real program, if there is one)
+        for name in ["firefox", "firefox-esr", "chromium", "chromium-browser", "google-chrome", "gimp", "libreoffice", "thunderbird"] {
+            helpers.append((name, "#!/bin/sh\n# Pocket Distro: graphical programs need a display server, which iOS does not have\n"
+                + "[ -n \"$DISPLAY\" ] && [ -x /usr/bin/\(name) ] && exec /usr/bin/\(name) \"$@\"\n"
+                + "for a in \"$@\"; do case \"$a\" in --headless*) [ -x /usr/bin/\(name) ] && exec /usr/bin/\(name) \"$@\" ;; esac; done\n"
+                + "echo '\(name) is a graphical program: open it from Programs on Pocket Distro Desktop, where it gets a window.' >&2\n"
+                + "echo 'Terminal programs and anything with a web page work: open links with xdg-open, web servers show up as windows on the Desktop.' >&2\nexit 1\n"))
+        }
+        // Linux programs with windows (Desktop, Programs): a display of their own (TigerVNC),
+        // JWM keeping them full size, noVNC (websockify) for the window's page. Installed once.
+        helpers.append(("pocket-x", """
+            #!/bin/sh
+            # Pocket Distro: a Linux program with a window, shown as a window on the Desktop.
+            # pocket-x PORT 'packages' command [arguments]
+            port=$1; pk=$2; shift 2
+            n=$((port - 7000))
+            base="tigervnc-standalone-server x11-utils jwm fonts-dejavu-core"
+            [ -f /usr/share/novnc/vnc.html ] && [ -x /usr/bin/websockify ] || base="$base novnc python3-websockify"
+            step=/tmp/pocket-x-$n.step                # (the window reads it: installing, starting, failed, ended)
+            echo starting > $step
+            look() { missing=""; for p in $base $pk; do dpkg -s "$p" > /dev/null 2>&1 || missing="$missing $p"; done; }
+            look
+            if [ -n "$missing" ]; then
+                echo installing > $step
+                DEBIAN_FRONTEND=noninteractive dpkg --configure -a   # (an install that was cut off: apt refuses to work until this is done)
+                look
+            fi
+            if [ -n "$missing" ]; then
+                echo "Installing$missing (the first time only; a few minutes)…"
+                apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $missing || { echo "It could not be installed."; echo failed > $step; exit 1; }
+                apt-get clean
+            fi
+            echo starting > $step
+            todo=/var/lib/pocketdistro/post-needed
+            if [ -f $todo ] || [ -f $todo.now ]; then   # ready-made archives just unpacked: the caches they share (.now: until done, even if cut off)
+                [ -f $todo ] && mv -f $todo $todo.now
+                ldconfig 2> /dev/null
+                [ -d /usr/share/glib-2.0/schemas ] && glib-compile-schemas /usr/share/glib-2.0/schemas 2> /dev/null
+                [ -d /usr/share/icons/hicolor ] && gtk-update-icon-cache -q -f /usr/share/icons/hicolor 2> /dev/null
+                rm -f $todo.now
+            fi
+            rc=/root/.config/pocket-x/jwmrc
+            mkdir -p /root/.config/pocket-x
+            grep -qs F4 $rc || printf '%s\\n' '<?xml version="1.0"?><JWM><Group><Option>maximized</Option><Option>notitle</Option><Option>noborder</Option></Group><Tray autohide="invisible" height="1"/><Desktops width="1" height="1"/><FocusModel>click</FocusModel><Key mask="A" key="F4">close</Key></JWM>' > $rc
+            lo=/root/.config/libreoffice/4/user/registrymodifications.xcu   # LibreOffice: no welcome and tip windows (wider than a phone)
+            case "$1" in *libreoffice*) [ -f $lo ] || { mkdir -p "${lo%/*}"; printf '%s\\n' '<?xml version="1.0" encoding="UTF-8"?>' '<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">' '<item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="FirstRun" oor:op="fuse"><value>false</value></prop></item>' '<item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="ShowTipOfTheDay" oor:op="fuse"><value>false</value></prop></item>' '<item oor:path="/org.openoffice.Setup/Product"><prop oor:name="ooSetupLastVersion" oor:op="fuse"><value>99.0</value></prop></item>' '</oor:items>' > $lo; };; esac
+            if [ -S /tmp/.X11-unix/X$n ] && xdpyinfo -display :$n > /dev/null 2>&1; then
+                export DISPLAY=:$n NO_AT_BRIDGE=1 GSK_RENDERER=cairo   # (GTK 4 drew with OpenGL in software: GHex took a minute to open and never rested)
+                exec "$@"
+            fi
+            rm -f /tmp/.X$n-lock /tmp/.X11-unix/X$n
+            size=$(cat /tmp/pocket-x-$n.size 2> /dev/null)   # (the window's)
+            Xtigervnc :$n -geometry ${size:-1024x768} -depth 24 -SecurityTypes None -localhost yes -rfbport $((5900 + n)) -AlwaysShared > /tmp/pocket-x-$n.log 2>&1 &
+            x=$!
+            i=0; while [ ! -S /tmp/.X11-unix/X$n ] && [ $i -lt 150 ]; do sleep 0.2; i=$((i + 1)); done
+            export DISPLAY=:$n NO_AT_BRIDGE=1 GSK_RENDERER=cairo
+            jwm -f $rc > /dev/null 2>&1 &
+            w=$!
+            websockify --web /usr/share/novnc $port localhost:$((5900 + n)) > /dev/null 2>&1 &
+            s=$!
+            echo "$1 is on display :$n. Close its window, or press Ctrl-C here, to stop it."
+            "$@"
+            echo ended > $step
+            kill $s $w $x 2> /dev/null
+            rm -f /tmp/.X$n-lock /tmp/.X11-unix/X$n
+
+            """))
+        helpers += [("sensible-browser", "#!/bin/sh\n# Pocket Distro: links to the iPhone\nexec /usr/local/bin/xdg-open \"$@\"\n"),
+                    ("www-browser", "#!/bin/sh\n# Pocket Distro: links to the iPhone\nexec /usr/local/bin/xdg-open \"$@\"\n")]
+        for (name, text) in helpers {
+            let f = bin.appendingPathComponent(name)
+            let kind = (try? fm.attributesOfItem(atPath: f.path))?[.type] as? FileAttributeType   // (nil: nothing there; a link is a link)
+            let old = kind == .typeRegular ? (try? String(contentsOf: f, encoding: .utf8)) : nil
+            if kind == nil || (old.map { $0 != text && $0.contains("# Pocket Distro:") } ?? false) {
+                try? fm.removeItem(at: f)
+                fm.createFile(atPath: f.path, contents: Data(text.utf8), attributes: [.posixPermissions: 0o755])
+            }
+        }
         let profile = root.appendingPathComponent("etc/profile.d", isDirectory: true)
         try? fm.createDirectory(at: profile, withIntermediateDirectories: true)
         let hook = profile.appendingPathComponent("lxterm-services.sh")
         let text = "# Pocket Distro: services enabled with systemctl start again when a tab opens (/usr/local/bin/systemctl)\n"
-            + "[ -d /etc/lxterm/autostart ] && [ -x /usr/local/bin/systemctl ] && (/usr/local/bin/systemctl --lxterm-autostart >/dev/null 2>&1 &)\n"
+            + "[ -z \"$LXTERM_SERVICE\" ] && [ -d /etc/lxterm/autostart ] && [ -x /usr/local/bin/systemctl ] && (/usr/local/bin/systemctl --lxterm-autostart >/dev/null 2>&1 &)\n"
         if (try? String(contentsOf: hook, encoding: .utf8)) != text { try? Data(text.utf8).write(to: hook) }
         // ~/.local/bin first in PATH even before it exists: `claude install` (Claude Code),
         // `pip install --user` and `npm` put programs there, and Debian's ~/.profile adds it
@@ -180,6 +320,9 @@ struct Distro: Identifiable, Hashable {
         let pathHook = profile.appendingPathComponent("pocketdistro-path.sh")
         let pathText = "# Pocket Distro: programs installed for this user (claude install, pip --user) are found at once\n"
             + "case \":$PATH:\" in *\":$HOME/.local/bin:\"*) ;; *) PATH=\"$HOME/.local/bin:$PATH\"; export PATH ;; esac\n"
+            + "[ -n \"$BROWSER\" ] || export BROWSER=/usr/local/bin/xdg-open\n"
+            + "# opencode's background server starts too slowly here for its interface: its own server instead\n"
+            + "opencode() { case \"$1\" in \"\"|-c|--continue|-s|--session|-p|--prompt|--auto|.|/*|./*) command opencode --standalone \"$@\" ;; *) command opencode \"$@\" ;; esac; }\n"
         if (try? String(contentsOf: pathHook, encoding: .utf8)) != pathText { try? Data(pathText.utf8).write(to: pathHook) }
         nameInHosts(root)
         installFastStart(root)
@@ -283,18 +426,22 @@ struct Distro: Identifiable, Hashable {
     /// would pass for the service. Enabled services start again with the first tab.
     static func forgetServices(_ root: URL) {
         try? FileManager.default.removeItem(at: root.appendingPathComponent("run/lxterm/units", isDirectory: true))
+        try? FileManager.default.removeItem(at: root.appendingPathComponent("tmp/lxterm-setup.lock", isDirectory: true))   // (Pacstrap)
     }
 
     /// Repair: the user's own files (/root, with its dotfiles and history, and /home) go
     /// into the fresh copy.
-    static func moveUserFiles(from old: URL, to new: URL) {
+    /// Whether all of them are there now. Can be done again: what was moved is not in the old one.
+    static func moveUserFiles(from old: URL, to new: URL) -> Bool {
         let fm = FileManager.default
+        var all = true
         for d in ["root", "home"] {
             let o = old.appendingPathComponent(d), n = new.appendingPathComponent(d)
             guard fm.fileExists(atPath: o.path) else { continue }
             try? fm.removeItem(at: n)
-            try? fm.moveItem(at: o, to: n)
+            do { try fm.moveItem(at: o, to: n) } catch { all = false }
         }
+        return all
     }
 
     static func sha256(_ file: URL) throws -> String {
@@ -305,9 +452,8 @@ struct Distro: Identifiable, Hashable {
         return "sha256:" + sha.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    static func unpack(_ file: URL, into dir: URL) throws {
-        var files: UInt = 0
-        if let err = lx_unpack(file.path, dir.path, &files, nil, nil) { throw Failure.unpack(String(cString: err)) }
+    static func unpack(_ file: URL, into dir: URL, _ progress: @escaping (Double) -> Void = { _ in }) throws {
+        if let err = Archives.untar(file.path, dir.path, progress) { throw Failure.unpack(err) }
     }
 
     /// Layered images (OCI): a ".wh.NAME" file deletes NAME of the layers below, and
@@ -344,6 +490,7 @@ private final class Registry: NSObject, URLSessionDownloadDelegate {
     private lazy var session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
 
     init(repo: String) { self.repo = repo }
+    func close() { session.finishTasksAndInvalidate() }            // (it keeps its delegate until then)
 
     private var base: String { "https://registry-1.docker.io/v2/\(repo)" }
 
@@ -439,15 +586,16 @@ final class DistroManager: ObservableObject {
     @Published var failure: String?
     @Published private(set) var sizes: [String: Int64] = [:]
 
-    private var tasks: [String: Task<Void, Never>] = [:]
+    private var tasks: [String: Task<Void, Never>] = [:]           // (also a stopped one, until the next waited for it)
+    private var runs: [String: UUID] = [:]                         // the one that counts
 
     /// Stops a download in progress (what was fetched so far is deleted).
     func cancel(_ d: Distro) {
         tasks[d.id]?.cancel()
-        tasks[d.id] = nil
+        runs[d.id] = nil
         progress[d.id] = nil
-        repairing.remove(d.id)
-        if !d.installed { d.remove(); if d.builtIn { Distro.debianRemoved = true } }
+        let repair = repairing.remove(d.id) != nil                 // (never deleted then: it has the person's files)
+        if !repair, !d.installed { d.remove(); if d.builtIn { Distro.debianRemoved = true } }
         refresh()
     }
 
@@ -455,18 +603,28 @@ final class DistroManager: ObservableObject {
         guard progress[d.id] == nil else { return }
         progress[d.id] = 0
         if keepUserFiles { repairing.insert(d.id) }
+        let run = UUID(), before = tasks[d.id]
+        runs[d.id] = run
         tasks[d.id] = Task.detached(priority: .userInitiated) {
+            await before?.value                                    // (a stopped one works in the same folder until it notices)
             do {
-                try await d.install(keepUserFiles: keepUserFiles) { f in Task { @MainActor in if DistroManager.shared.progress[d.id] != nil { DistroManager.shared.progress[d.id] = f } } }
-                await MainActor.run { DistroManager.shared.finished(d, nil) }
+                try Task.checkCancellation()
+                try await d.install(keepUserFiles: keepUserFiles) { f in Task { @MainActor in if DistroManager.shared.runs[d.id] == run { DistroManager.shared.progress[d.id] = f } } }
+                await MainActor.run { DistroManager.shared.finished(d, nil, run) }
             } catch {
-                await MainActor.run { DistroManager.shared.finished(d, error) }
+                await MainActor.run { DistroManager.shared.finished(d, error, run) }
             }
         }
     }
 
-    private func finished(_ d: Distro, _ e: Error?) {
-        let cancelled = tasks[d.id] == nil || e is CancellationError || (e as? URLError)?.code == .cancelled
+    private func finished(_ d: Distro, _ e: Error?, _ run: UUID) {
+        guard runs[d.id] == run else {                             // (stopped; it may have been complete already)
+            refresh()
+            if runs[d.id] == nil { Store.shared?.distributionsChanged() }   // (a stopped Repair too: its tabs were closed)
+            return
+        }
+        let cancelled = e is CancellationError || (e as? URLError)?.code == .cancelled
+        runs[d.id] = nil
         tasks[d.id] = nil
         progress[d.id] = nil
         repairing.remove(d.id)
@@ -477,7 +635,7 @@ final class DistroManager: ObservableObject {
 
     func remove(_ d: Distro) {
         if progress[d.id] != nil { cancel(d) }
-        if d.builtIn { WebEngine.resetRoot(); UserDefaults.standard.set(false, forKey: "webEngine") }
+        if d.builtIn { WebEngine.resetRoot(); UserDefaults.standard.removeObject(forKey: "webEngine") }
         d.remove()
         refresh()
     }

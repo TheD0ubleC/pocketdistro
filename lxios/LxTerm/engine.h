@@ -15,6 +15,9 @@ void lx_engine_trace(const char *path);
 void lx_engine_init(const char *root);
 /* The guest's /root/Files is `host` (the folder shared with the Files app). */
 void lx_engine_bind_files(const char *host);
+/* A folder the user linked (Settings > Linked Folders): `host` at `guest` in every distribution,
+ * now and for the shells already running; ro: read only. host NULL: no longer. 0, or -1. */
+int lx_engine_link(const char *guest, const char *host, int ro);
 /* Another distribution's root, before its first session: DNS servers, /root/Files. */
 void lx_engine_prepare_root(const char *root);
 /* The TCP ports listened on in this app (servers in any shell, either engine): up to max
@@ -31,20 +34,26 @@ const char *lx_unpack(const char *archive, const char *dir, unsigned long *files
  * when the shell ends. *resumed tells which happened. NULL on failure. */
 lx_session *lx_session_start(const char *root, const char *snap, int cols, int rows,
                              void (*out)(void *ctx, const char *s, size_t n),
-                             void (*exited)(void *ctx), void *ctx, int *resumed);
+                             void (*exited)(void *ctx), void *ctx, int service, int *resumed);
 /* Runs one command (bash -lc, or sh -lc where there is no bash) in root (NULL: the one of
  * lx_engine_init) on a terminal of its own; out gets what it prints, exited is called when
  * it ends (Shortcuts: Run Command and Get Output). */
 lx_session *lx_session_run(const char *root, const char *command,
                            void (*out)(void *ctx, const char *s, size_t n), void (*exited)(void *ctx), void *ctx);
 void lx_session_input(lx_session *s, const char *b, size_t n);
+/* Bytes given to it that its program has not read yet (it takes 64 KB; more is lost). */
+size_t lx_session_pending(lx_session *s);
 void lx_session_resize(lx_session *s, int cols, int rows);
 /* Saves the shell to its snapshot file (waits up to ~4 s): 0 saved, 1 not now (a program
  * is running in it, or it is busy), -1 failed. */
 int lx_session_save(lx_session *s);
 /* The session's foreground program name ("bash", "python3"...) for its tab. */
 void lx_session_title(lx_session *s, char *out, size_t n);
+/* The folder its foreground program is in: 0, or -1. */
+int lx_session_cwd(lx_session *s, char *out, size_t n);
 /* Ends the session (its processes are killed). */
 void lx_session_close(lx_session *s);
+/* It serves one window: whatever it starts, in sessions of their own too, ends with it. */
+void lx_session_whole(lx_session *s);
 
 #endif

@@ -25,6 +25,35 @@ final class Store: ObservableObject {
 
     var current: Session? { sessions.indices.contains(selected) ? sessions[selected] : nil }
 
+    /// What only serves a window of the desktop (a Linux app's display, VS Code's or Jupyter's
+    /// server): on a terminal of its own that is not a tab. It ends with the app; what it
+    /// prints can be shown (Desktop: Show the Terminal).
+    @Published private(set) var services: [Session] = []
+
+    func service(_ key: String) -> Session? { services.first { $0.service == key } }
+    func serving(_ key: String) -> Bool { service(key).map { !$0.exited } ?? false }
+
+    func startService(_ key: String, _ command: String, in d: Distro) {
+        endService(key)
+        let s = Session(accelerated: false, distro: d)             // (the interpreter: Ports sees its servers)
+        s.service = key
+        services.append(s)
+        s.typeWhenStarted(command + "; exit\r")
+        s.start()
+    }
+
+    func endService(_ key: String) {
+        for s in services where s.service == key { s.close() }
+        services.removeAll { $0.service == key }
+    }
+
+    /// A tab or a service, by its id (the desktop's terminal windows).
+    func session(_ id: String) -> Session? { sessions.first { $0.id == id } ?? services.first { $0.id == id } }
+
+    private func endServices(where gone: (Session) -> Bool) {
+        for k in services.filter(gone).compactMap(\.service) { endService(k) }
+    }
+
     /// Shortcuts' Run Command in LxTerm: a new tab in `d` with the command typed into it.
     func run(_ command: String, in d: Distro) {
         newSession(d)
@@ -34,6 +63,7 @@ final class Store: ObservableObject {
     func boot() {
         Store.shared = self
         try? FileManager.default.createDirectory(at: Store.sessionsDir, withIntermediateDirectories: true)
+        Distro.finishRepairs()
         if FileManager.default.fileExists(atPath: Store.okFile.path) || Distro.debianRemoved { ready(); return }
         unpack()
     }
@@ -42,9 +72,10 @@ final class Store: ObservableObject {
         phase = .unpacking(0)
         let root = Store.rootDir
         DispatchQueue.global(qos: .userInitiated).async {
+            if (try? ProgramInstaller.needSpace(700_000_000)) == nil { Distro.binEmptied() }   // (Reset on a full device: the old one goes first)
             try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             guard let tarball = Bundle.main.path(forResource: "rootfs-debian", ofType: "tar.gz") else {
-                DispatchQueue.main.async { self.phase = .failed(String(localized: "The app is missing rootfs-debian.tar.gz.")) }
+                DispatchQueue.main.async { self.phase = .failed(String(localized: "A part of the app is missing. Update or install Pocket Distro again from the App Store.")) }
                 return
             }
             let box = Unmanaged.passRetained(ProgressBox { f in
@@ -67,6 +98,7 @@ final class Store: ObservableObject {
     /// The engine set up once per launch (also when Shortcuts start LxTerm without a window).
     nonisolated(unsafe) private static var engineReady = false
     static func prepareEngine(again: Bool = false) -> Bool {
+        if !engineReady { Distro.finishRepairs() }
         guard FileManager.default.fileExists(atPath: okFile.path) || Distro.debianRemoved else { return false }
         if !engineReady || again {                                 // (again: a fresh root after Reset)
             engineReady = true
@@ -80,6 +112,7 @@ final class Store: ObservableObject {
                 Distro.forgetServices(d.root)
                 lx_engine_prepare_root(d.root.path)                // (resolv.conf: this network's DNS servers)
             }
+            LinkedFolders.shared.mountAll()                        // (before the shells: one may be in such a folder)
         }
         return true
     }
@@ -94,11 +127,13 @@ final class Store: ObservableObject {
         }
         _ = Store.prepareEngine(again: true)
         DistroManager.shared.refresh()                             // (Debian unpacked again: Programs, "+")
+        Pause.after(15) { LinuxAppStore.shared.checkOnce() }
         fixDefault()
         FilesDomain.register()
         Examples.install(in: SharedFiles.shared.root)
         Ports.shared.start()
         Awake.shared.start(self)
+        Pro.shared.start()
         phase = .ready
         let ids = UserDefaults.standard.stringArray(forKey: Store.idsKey) ?? []
         let fast = Set(UserDefaults.standard.stringArray(forKey: Store.fastKey) ?? [])
@@ -113,11 +148,17 @@ final class Store: ObservableObject {
             sessions = [Session(accelerated: true)]
             if args.contains("-accel") { DispatchQueue.main.asyncAfter(deadline: .now() + 175) { self.newSession() } }   // a second tab in the same engine
         }
-        if sessions.isEmpty, let d = Distro.preferred { sessions = [makeSession(d)] }
+        let onDesktop = UserDefaults.standard.bool(forKey: "desktop") && Pro.shared.unlocked   // (the desktop may start with no shell)
+        if sessions.isEmpty, !onDesktop, let d = Distro.preferred { sessions = [makeSession(d)] }
         selected = max(0, min(UserDefaults.standard.integer(forKey: "selected"), sessions.count - 1))
         persist()
         if ProcessInfo.processInfo.arguments.contains("-shots") { Tour.run(self) }
         if args.contains("-distros") { DistroTest.run(self) }
+        #if DEBUG
+        if args.contains("-closetest") { CloseTest.run(.debian) }
+        if args.contains("-keytest") { KeyTest.run(self) }
+        if args.contains("-showcase") { Showcase.run(self) }
+        #endif
     }
 
     /// A new tab runs in the accelerated engine when Settings › Accelerated engine is on.
@@ -133,11 +174,13 @@ final class Store: ObservableObject {
         persist()
     }
 
-    func close(_ s: Session) {
+    /// Closes a tab. The usual view always keeps one (the default distribution's); the desktop
+    /// may have none (keepOne false).
+    func close(_ s: Session, keepOne: Bool = true) {
         guard let i = sessions.firstIndex(where: { $0 === s }) else { return }
         s.close()
         sessions.remove(at: i)
-        if sessions.isEmpty, let d = Distro.preferred { sessions = [makeSession(d)] }   // (the default distribution's)
+        if keepOne, sessions.isEmpty, let d = Distro.preferred { sessions = [makeSession(d)] }   // (the default distribution's)
         selected = max(0, min(selected, sessions.count - 1))
         persist()
     }
@@ -166,11 +209,11 @@ final class Store: ObservableObject {
         let app = UIApplication.shared
         var task = UIBackgroundTaskIdentifier.invalid
         task = app.beginBackgroundTask { app.endBackgroundTask(task) }
-        let list = sessions
-        DispatchQueue.global(qos: .userInitiated).async {
-            for s in list { s.save() }
-            DispatchQueue.main.async { app.endBackgroundTask(task) }
-        }
+        let list = sessions, all = DispatchGroup()
+        all.enter()
+        WebEngine.shared.save { all.leave() }                      // (the ⚡ tabs share one engine)
+        DispatchQueue.global(qos: .userInitiated).async(group: all) { for s in list where !s.accelerated { s.save() } }
+        all.notify(queue: .main) { app.endBackgroundTask(task) }
     }
 
     /// A file shared with LxTerm (share sheet, Files' "Open in"): copied into the shared
@@ -201,8 +244,9 @@ final class Store: ObservableObject {
     /// Erases Debian and unpacks it again (Settings › Reset).
     func reset() {
         for s in sessions { s.close() }
+        endServices { $0.distro.builtIn }
         sessions = []
-        try? FileManager.default.removeItem(at: Store.rootDir)
+        Distro.discard(Store.rootDir)
         try? FileManager.default.removeItem(at: Store.sessionsDir)
         try? FileManager.default.createDirectory(at: Store.sessionsDir, withIntermediateDirectories: true)
         UserDefaults.standard.removeObject(forKey: Store.idsKey)
@@ -216,10 +260,10 @@ final class Store: ObservableObject {
     /// installed that keeps /root and /home; with no tab left, one opens when it is done.
     func repair(_ d: Distro) {
         for s in sessions where s.distro == d { s.close() }
+        endServices { $0.distro == d }
         sessions.removeAll { $0.distro == d }
         selected = max(0, min(selected, sessions.count - 1))
         persist()
-        if d.builtIn { WebEngine.resetRoot() }                     // (the accelerated engine's saved copy)
         DistroManager.shared.download(d, keepUserFiles: true)
     }
 
@@ -232,6 +276,7 @@ final class Store: ObservableObject {
     /// After a distribution was removed: its tabs go; with none left, one in the default.
     func distributionsChanged() {
         fixDefault()
+        endServices { !$0.distro.installed }
         for s in sessions where !s.distro.installed { s.close() }
         sessions.removeAll { !$0.distro.installed }
         if sessions.isEmpty, let d = Distro.preferred { sessions = [makeSession(d)] }
@@ -243,6 +288,26 @@ final class Store: ObservableObject {
 final class ProgressBox {
     let report: (Double) -> Void
     init(_ r: @escaping (Double) -> Void) { report = r }
+}
+
+/// Archives unpacked with their progress (0...1, one report for each percent): nil, or what went wrong.
+enum Archives {
+    static func untar(_ file: String, _ dir: String, _ progress: @escaping (Double) -> Void) -> String? { run(progress) { lx_unpack(file, dir, $0, $1, $2) } }
+    static func unzip(_ file: String, _ dir: String, _ progress: @escaping (Double) -> Void) -> String? { run(progress) { lx_unzip(file, dir, $0, $1, $2) } }
+
+    private typealias Report = @convention(c) (UnsafeMutableRawPointer?, Double) -> Void
+    private static func run(_ progress: @escaping (Double) -> Void, _ go: (UnsafeMutablePointer<UInt>, Report, UnsafeMutableRawPointer) -> UnsafePointer<CChar>?) -> String? {
+        var last = -1
+        let box = Unmanaged.passRetained(ProgressBox { f in
+            let n = Int(f * 100)
+            if n > last { last = n; progress(min(1, f)) }
+        })
+        defer { box.release() }
+        var files: UInt = 0
+        return go(&files, { ctx, f in
+            if let ctx { Unmanaged<ProgressBox>.fromOpaque(ctx).takeUnretainedValue().report(f) }
+        }, box.toOpaque()).map { String(cString: $0) }
+    }
 }
 
 /// While a command runs in a tab (its foreground program is not the shell), the screen does
@@ -264,7 +329,8 @@ final class Awake {
 
     private func check() {
         let on = UserDefaults.standard.object(forKey: "keepAwake") as? Bool ?? true
-        let busy = on && (store?.sessions.contains { $0.runningProgram } ?? false)
+        let busy = on && ((store?.sessions.contains { $0.runningProgram } ?? false) || VSCode.shared.starting || CodexAgent.shared.working
+                          || Desktop.shared.isOpening || !ProgramManager.shared.downloading.isEmpty || !LinuxAppStore.shared.progress.isEmpty)
         if UIApplication.shared.isIdleTimerDisabled != busy { UIApplication.shared.isIdleTimerDisabled = busy }
     }
 }

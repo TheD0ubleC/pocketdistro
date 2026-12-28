@@ -11,11 +11,12 @@ struct LxTermApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(store)
-                .onAppear { store.boot() }
+                .onAppear { Diagnostics.shared.start(); store.boot() }
                 .onChange(of: phase) { old, p in
                     if old == .active, p == .inactive { KeepRunning.shared.leaving(store) }   // (still foreground)
-                    if p == .active { KeepRunning.shared.back() }
-                    if p == .background { store.saveAll() }
+                    if p == .active { KeepRunning.shared.back(); LinkedFolders.shared.lookAgain(); if VSCode.shared.running { VSCodeProxy.shared.start() } }
+                    if p == .background { store.saveAll(); Desktop.shared.keepDrafts(); Diagnostics.note("to background, footprint \(Diagnostics.footprintMB()) MB") }
+                    if p == .active { Diagnostics.note("active") }
                 }
                 .onOpenURL { url in store.receive(url) }
         }
@@ -24,12 +25,16 @@ struct LxTermApp: App {
 
 struct RootView: View {
     @EnvironmentObject var store: Store
+    @AppStorage("desktop") private var desktopOn = ProcessInfo.processInfo.arguments.contains("-desktop")
+    @ObservedObject private var pro = Pro.shared
 
     var body: some View {
         switch store.phase {
         case .unpacking(let f): SetupView(progress: f)
         case .failed(let e): FailedView(error: e)
-        case .ready: MainView()
+        case .ready:
+            Group { if desktopOn && Pro.shared.unlocked { DesktopView() } else { MainView() } }
+                .onChange(of: pro.unlocked) { _, on in if !on, desktopOn { leaveDesktop(store); desktopOn = false } }   // (a purchase given back)
         }
     }
 }
@@ -44,7 +49,7 @@ struct SetupView: View {
                 .foregroundStyle(.green)
             Text("Preparing Debian").font(.title2.bold())
             ProgressView(value: progress).frame(maxWidth: 260)
-            Text("Debian 13 is unpacked onto this iPhone once. It takes a few seconds.")
+            Text("Debian 13 is unpacked onto this device once. It takes a few seconds.")
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 300)
         }
         .padding()
@@ -55,9 +60,14 @@ struct SetupView: View {
 }
 
 struct FailedView: View {
+    @EnvironmentObject var store: Store
     let error: String
     var body: some View {
-        ContentUnavailableView("Debian could not be prepared", systemImage: "exclamationmark.triangle", description: Text(error))
+        ContentUnavailableView {
+            Label("Debian could not be prepared", systemImage: "exclamationmark.triangle")
+        } description: { Text(verbatim: error) } actions: {
+            Button("Try again") { store.boot() }.buttonStyle(.borderedProminent)
+        }
     }
 }
 
@@ -162,6 +172,7 @@ struct MainView: View {
         .onReceive(NotificationCenter.default.publisher(for: .lxOpenBrowser)) { n in
             if let u = n.object as? URL { browser = BrowserPage(url: BrowserView.local(u) ?? u) }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .lxCloseSheets)) { _ in showPrograms = false; showSettings = false }
         .onReceive(NotificationCenter.default.publisher(for: .lxTour)) { n in    // (screenshots: Tour.swift)
             switch n.object as? String {
             case "distros": showDistros = true
@@ -196,7 +207,7 @@ struct MainView: View {
             terminal(store.sessions[i])
         } else {
             Button { store.newSession(); store.select(0) } label: {
-                Label("Second shell", systemImage: "plus.rectangle.on.rectangle")
+                Label("Second Tab", systemImage: "plus.rectangle.on.rectangle")
             }
             .buttonStyle(.bordered)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -228,7 +239,7 @@ struct KeyCommands: View {
             Button("Bigger Text") { KeyCommands.font(+1) }.keyboardShortcut("+", modifiers: .command)
             Button("Bigger Text") { KeyCommands.font(+1) }.keyboardShortcut("=", modifiers: .command)
             Button("Smaller Text") { KeyCommands.font(-1) }.keyboardShortcut("-", modifiers: .command)
-            Button("Ports") { showPorts = true }.keyboardShortcut("p", modifiers: [.command, .shift])
+            Button("Servers") { showPorts = true }.keyboardShortcut("p", modifiers: [.command, .shift])
             Button("Settings") { showSettings = true }.keyboardShortcut(",", modifiers: .command)
             Button("Split View") { split.toggle() }.keyboardShortcut("d", modifiers: .command)
         }
@@ -250,9 +261,12 @@ struct TabStrip: View {
     @Binding var showSnippets: Bool
     @Binding var showPrograms: Bool
     @ObservedObject private var ports = Ports.shared
+    @ObservedObject private var pro = Pro.shared
     @Environment(\.horizontalSizeClass) private var hsize
     @Environment(\.verticalSizeClass) private var vsize
     @AppStorage("split") private var split = false
+    @AppStorage("desktop") private var desktopOn = false
+    @State private var showPro = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -265,39 +279,75 @@ struct TabStrip: View {
                 }
                 .padding(.horizontal, 10)
             }
-            Button {
-                if let v = store.current?.view { _ = v.isFirstResponder ? v.resignFirstResponder() : v.becomeFirstResponder() }
-            } label: { Image(systemName: "keyboard") }
-                .accessibilityLabel(Text("Show or hide the keyboard"))
-            Button { showPorts = true } label: {
-                Image(systemName: "dot.radiowaves.left.and.right")
-                    .overlay(alignment: .topTrailing) {
-                        if !ports.list.isEmpty {
-                            Text("\(ports.list.count)").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
-                                .padding(.horizontal, 4).background(Capsule().fill(.green)).offset(x: 9, y: -7)
-                        }
+            HStack(spacing: 0) {
+                Button { showPrograms = true } label: { Image(systemName: "shippingbox").finger() }
+                    .accessibilityLabel(Text("Programs"))
+                NewTabButton()
+                Menu {
+                    Button { if pro.unlocked { desktopOn = true } else { showPro = true } } label: {
+                        Label("Pocket Distro Desktop", systemImage: "macwindow.on.rectangle")
                     }
-            }
-            .accessibilityLabel(Text("Ports: servers running in the shells"))
-            if hsize == .regular || vsize == .compact {
-                Button { split.toggle() } label: { Image(systemName: split ? "rectangle" : "rectangle.split.2x1") }
-                    .accessibilityLabel(Text("Split View"))
-            }
-            Button { showPrograms = true } label: { Image(systemName: "shippingbox") }
-                .accessibilityLabel(Text("Programs"))
-            NewTabButton()
-            Menu {
-                Button("Saved Commands", systemImage: "text.badge.star") { showSnippets = true }
-                Button("Search the Output", systemImage: "magnifyingglass") { showSearch = true }
-            } label: { Image(systemName: "ellipsis.circle") }
+                    if hsize == .regular || vsize == .compact {
+                        Button { split.toggle() } label: { Label("Split View", systemImage: split ? "rectangle" : "rectangle.split.2x1") }
+                    }
+                    Divider()
+                    Button { showPorts = true } label: {
+                        Label(ports.shown.isEmpty ? String(localized: "Servers") : String(localized: "Servers (\(ports.shown.count))"), systemImage: "dot.radiowaves.left.and.right")
+                    }
+                    Button("Saved Commands", systemImage: "text.badge.star") { showSnippets = true }
+                    Button("Search the Output", systemImage: "magnifyingglass") { showSearch = true }
+                    Divider()
+                    Button("Settings", systemImage: "gearshape") { showSettings = true }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .overlay(alignment: .topTrailing) {
+                            if !ports.shown.isEmpty { Circle().fill(.green).frame(width: 8, height: 8).offset(x: 3, y: -2) }
+                        }
+                        .finger()
+                }
                 .accessibilityLabel(Text("More"))
-            Button { showSettings = true } label: { Image(systemName: "gearshape") }
-                .accessibilityLabel(Text("Settings"))
-                .padding(.trailing, 12)
+            }
+            .padding(.horizontal, 4).frame(height: 36)
+            .modifier(GlassCapsule())
+            .padding(.trailing, 8)
         }
         .font(.system(size: 17, weight: .medium))
-        .frame(height: 44)
+        .frame(height: 48)
         .background(.bar)
+        .sheet(isPresented: $showPro) { ProView { desktopOn = true }.font(nil) }
+        .onReceive(NotificationCenter.default.publisher(for: .lxShowPro)) { _ in showPro = true }
+        .onAppear { Pause.after(2) { if pro.tellTrialEnded() { showPro = true } } }
+        .onAppear { if ProcessInfo.processInfo.arguments.contains("-pro") { showPro = true } }   // (CI's screenshot)
+        .onAppear {                                                // (CI's screenshots: -show pro, programs, settings, folders)
+            switch UserDefaults.standard.string(forKey: "show") { case "pro": showPro = true; case "programs": showPrograms = true; case "settings", "folders": showSettings = true; default: break }
+        }
+    }
+}
+
+/// iOS 26's Liquid Glass behind a group of buttons; a material before it.
+struct GlassCapsule: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular.interactive(), in: .capsule)
+        } else {
+            content.background(.thinMaterial, in: Capsule())
+        }
+    }
+}
+
+/// iOS 26's Liquid Glass in a shape, lightly tinted; before iOS 26 the given fill.
+struct PocketGlass<S: Shape>: ViewModifier {
+    var shape: S
+    var tint: SwiftUI.Color? = nil
+    var interactive = false
+    var fallback: AnyShapeStyle = AnyShapeStyle(.thinMaterial)
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(interactive ? .regular.tint(tint).interactive() : .regular.tint(tint), in: shape)
+        } else {
+            content.background(fallback, in: shape)
+        }
     }
 }
 
@@ -310,7 +360,7 @@ struct NewTabButton: View {
     var body: some View {
         Group {
             if distros.installed.count <= 1 {
-                Button { if distros.installed.isEmpty { showDistros = true } else { store.newSession() } } label: { Image(systemName: "plus") }
+                Button { if distros.installed.isEmpty { showDistros = true } else { store.newSession() } } label: { Image(systemName: "plus").finger() }
             } else {
                 Menu {
                     ForEach(distros.installed) { d in
@@ -319,11 +369,11 @@ struct NewTabButton: View {
                         }
                     }
                     Divider()
-                    Button("Get more…") { showDistros = true }
-                } label: { Image(systemName: "plus") }
+                    Button("Download a Distribution…") { showDistros = true }
+                } label: { Image(systemName: "plus").finger() }
             }
         }
-        .accessibilityLabel(Text("New shell"))
+        .accessibilityLabel(Text("New Tab"))
         .sheet(isPresented: $showDistros) {
             NavigationStack {
                 DistrosView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showDistros = false } } }
@@ -346,25 +396,34 @@ struct TabChip: View {
                 .foregroundStyle(Theme.distroColours && !session.distro.builtIn ? Color(Theme.of(session.distro).cursor) : Color.primary)
             Text(session.title).font(.subheadline.weight(selected ? .semibold : .regular)).lineLimit(1)
             if selected {
-                Button(action: close) { Image(systemName: "xmark").font(.caption2.bold()) }
-                    .accessibilityLabel(Text("Close shell"))
+                Button(action: close) { Image(systemName: "xmark").font(.caption2.bold()).finger().padding(.vertical, -14).padding(.horizontal, -12) }   // (a finger's room; the tab stays as small)
+                    .accessibilityLabel(Text("Close Tab"))
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 6)
         .background(Capsule().fill(selected ? Color.accentColor.opacity(0.25) : Color.secondary.opacity(0.12)))
         .onTapGesture(perform: select)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction(.default, select)
     }
+}
+
+extension View {
+    /// A symbol's button with room for a finger.
+    func finger() -> some View { frame(width: 42, height: 44).contentShape(Rectangle()) }
 }
 
 /// The terminal view of a session (SwiftTerm), started the first time it is shown.
 struct TerminalHost: UIViewRepresentable {
     let session: Session
+    var focus = true                                               // (the desktop: only the window tapped)
 
     func makeUIView(context: Context) -> TerminalView {
         let v = session.view
+        session.refreshKeyBar()
         DispatchQueue.main.async {
             session.start()
-            _ = v.becomeFirstResponder()
+            if focus, v.window?.rootViewController?.presentedViewController == nil { _ = v.becomeFirstResponder() }   // (not over a sheet)
         }
         return v
     }

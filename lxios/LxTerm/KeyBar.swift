@@ -14,6 +14,7 @@ final class KeyBar: UIInputView {
     let layout: Layout
     private weak var session: Session?
     private let ctrlButton = UIButton(type: .system)
+    private weak var pasteKey: UIButton?
 
     private let toolbarHeight: CGFloat
 
@@ -97,7 +98,7 @@ final class KeyBar: UIInputView {
 
         addSubview(scroll)
         if stacked {
-            scrollTrailing = trailingAnchor
+            scrollTrailing = safeAreaLayoutGuide.trailingAnchor
             addSubview(shortcutRow)
         }
         addSubview(hide)
@@ -109,7 +110,11 @@ final class KeyBar: UIInputView {
         paste.configuration = pc
         paste.accessibilityLabel = String(localized: "Paste")
         paste.accessibilityHint = String(localized: "Touch and hold for selection and copy options.")
-        paste.addAction(UIAction { [weak session] _ in session?.view.paste(nil) }, for: .primaryActionTriggered)
+        pasteKey = paste
+        paste.addAction(UIAction { [weak session] _ in
+            guard let v = session?.view else { return }
+            if v.selectionActive { v.copy(nil); UINotificationFeedbackGenerator().notificationOccurred(.success) } else { v.paste(nil) }
+        }, for: .primaryActionTriggered)
         paste.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak session] completion in
             guard let view = session?.view else { completion([]); return }
             completion([
@@ -125,16 +130,17 @@ final class KeyBar: UIInputView {
         ])
         scrollTrailing = paste.leadingAnchor
         NSLayoutConstraint.activate([
-            hide.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            // (the safe area: on its side the Dynamic Island covers the row's ends)
+            hide.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -6),
             hide.centerYAnchor.constraint(equalTo: shortcutRow.centerYAnchor),
-            scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
+            scroll.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: scrollTrailing, constant: -6),
             scroll.topAnchor.constraint(equalTo: topAnchor),
             heightAnchor.constraint(equalToConstant: toolbarHeight),
         ])
         if stacked {
             NSLayoutConstraint.activate([
-                shortcutRow.leadingAnchor.constraint(equalTo: leadingAnchor),
+                shortcutRow.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor),
                 shortcutRow.trailingAnchor.constraint(equalTo: hide.leadingAnchor, constant: -6),
                 shortcutRow.topAnchor.constraint(equalTo: scroll.bottomAnchor),
             ])
@@ -162,6 +168,16 @@ final class KeyBar: UIInputView {
         guard let s = session else { return }
         s.ctrlArmed.toggle()
         updateCtrl()
+    }
+
+    /// While text is selected the Paste key copies it.
+    func setCopy(_ on: Bool) {
+        guard let key = pasteKey, var cfg = key.configuration else { return }
+        cfg.image = UIImage(systemName: on ? "doc.on.doc" : "doc.on.clipboard")
+        cfg.baseBackgroundColor = on ? .tintColor : nil
+        cfg.baseForegroundColor = on ? .white : nil
+        key.configuration = cfg
+        key.accessibilityLabel = on ? String(localized: "Copy") : String(localized: "Paste")
     }
 
     func updateCtrl() {

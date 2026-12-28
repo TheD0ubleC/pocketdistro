@@ -221,14 +221,14 @@ T = {
     "zoxide": dict(task=("zoxide add /usr/lib && zoxide query lib", r"/usr/lib", 120)),
     "starship": dict(task=("starship prompt; echo; starship --version", r"starship \d", 120)),
     "glow": dict(task=("printf '# Title\\n\\n- item\\n' > /tmp/r.md && glow /tmp/r.md", r"Title", 120)),
-    "yt-dlp": dict(task=("yt-dlp --version", r"\d{4}\.\d", 600)),
     "rclone": dict(task=("rclone lsf /etc | head -n 40", r"os-release", 120), ui=dict(argv=["/usr/local/bin/rclone", "config"], ready=120, keys=["q"], quit=())),
     "nvim": dict(ui=dict(argv=["/usr/local/bin/nvim", "/tmp/n.txt"], ready=120, keys=["i", "h", "e", "y"], quit=("\x1b", ":wq\r")),
                  after=("cat /tmp/n.txt", r"hey", 60)),
     "micro": dict(ui=dict(argv=["/usr/local/bin/micro", "/tmp/m.txt"], ready=120, keys=["h", "e", "y"], quit=("\x13", "\x11")),
                   after=("cat /tmp/m.txt", r"hey", 60)),
-    "zellij": dict(ui=dict(argv=["/usr/local/bin/zellij"], ready=240, keys=["e", "c", "h", "o"], repl=(" zj-ok\r", r"zj-ok[\s\S]*zj-ok"), quit=("\x11",)),
-                   after=("tail -n 30 /tmp/zellij-*/zellij-log/zellij.log 2>&1; ls -la /dev/pts /dev/ptmx 2>&1", r"__show__", 60)),
+    "code-server": dict(task=("code-server --version", r"\d+\.\d+\.\d+", 900)),
+    "filebrowser": dict(task=("filebrowser version && (filebrowser -r /root -p 8090 -a 127.0.0.1 --noauth -d /tmp/fb.db & sleep 20; curl -fs http://127.0.0.1:8090/ | head -c 300; kill %1)", r"(?i)file ?browser", 300)),
+    "zellij": dict(ui=dict(argv=["/usr/local/bin/zellij"], ready=240, first=[("", 15), ("\x1b", 8), ("\r", 8)], keys=["e", "c", "h", "o"], repl=(" zj-ok\r", r"zj-ok[\s\S]*zj-ok"), quit=("\x11",))),
 }
 
 
@@ -237,6 +237,9 @@ def ui_test(spec):
     r = {}
     r["first_output_s"] = t.first_output(spec.get("ready", 120))
     r["ready_s"] = t.settle(3.0, spec.get("ready", 120))
+    for send, secs in spec.get("first", ()):                       # (what its first start asks: zellij its key bindings)
+        if send and t.alive(): t.send(send)
+        time.sleep(secs)
     lat = []
     if t.alive():
         for k in spec.get("keys", list("hi h")):
@@ -318,6 +321,7 @@ def main():
         results.append(r)
     print("== summary: " + ", ".join(f"{v} {sum(1 for r in results if r['verdict'] == v)}" for v in ("ok", "SLOW", "FAILS")))
     json.dump(results, open("programs-test.json", "w"), indent=1)
+    sys.exit(any(r["verdict"] == "FAILS" for r in results))
 
 
 if __name__ == "__main__":

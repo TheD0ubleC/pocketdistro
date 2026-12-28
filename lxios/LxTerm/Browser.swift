@@ -7,7 +7,7 @@ import WebKit
 struct BrowserPage: Identifiable { let id = UUID(); let url: URL }
 
 @MainActor
-final class BrowserModel: ObservableObject {
+final class BrowserModel: NSObject, ObservableObject, WKUIDelegate, WKDownloadDelegate {
     @Published var title = ""
     @Published var url: URL?
     @Published var canBack = false
@@ -17,8 +17,15 @@ final class BrowserModel: ObservableObject {
     let web: WKWebView
     private var watch: [NSKeyValueObservation] = []
 
-    init() {
-        web = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+    override init() {
+        let c = WKWebViewConfiguration()
+        // Safari's own name for the engine it is: sign-ins (Google's) refuse a page that
+        // calls itself an app's web view, and sites give their full version to Safari
+        let v = UIDevice.current.systemVersion.split(separator: ".").prefix(2).joined(separator: ".")
+        c.applicationNameForUserAgent = "Version/\(v) Mobile/15E148 Safari/604.1"
+        web = WKWebView(frame: .zero, configuration: c)
+        super.init()
+        web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
         watch = [
             web.observe(\.title) { [weak self] w, _ in Task { @MainActor in self?.title = w.title ?? "" } },
@@ -29,9 +36,127 @@ final class BrowserModel: ObservableObject {
         ]
     }
 
+    /// A page's own window (window.open: a "Continue with Google" sign-in) as a sheet, with
+    /// its opener kept, so the sign-in reports back to the page that asked; it closes itself.
+    private var popups: [UIViewController] = []
+    fileprivate var saving: [ObjectIdentifier: String] = [:]      // (downloads under way: the name each file gets)
+
+    func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for action: WKNavigationAction,
+                 windowFeatures: WKWindowFeatures) -> WKWebView? {
+        let p = WKWebView(frame: .zero, configuration: c)
+        p.uiDelegate = self
+        let vc = UIViewController()
+        vc.view = p
+        let nav = UINavigationController(rootViewController: vc)
+        vc.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak self, weak nav] _ in
+            nav?.dismiss(animated: true); self?.popups.removeAll { $0 === nav }
+        })
+        vc.title = action.request.url?.host
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }),
+              var top = scene.keyWindow?.rootViewController else { return nil }
+        while let q = top.presentedViewController { top = q }
+        popups.append(nav)
+        top.present(nav, animated: true)
+        return p
+    }
+
+    func webViewDidClose(_ w: WKWebView) {
+        guard w !== web, let i = popups.firstIndex(where: { ($0 as? UINavigationController)?.viewControllers.first?.view === w }) else { return }
+        popups[i].dismiss(animated: true)
+        popups.remove(at: i)
+    }
+
+    /// Asked for last: a page whose first load failed has no address of its own yet.
+    private var asked: URL?
+    func again() { if let u = url ?? asked { load(u) } else { web.reload() } }
+
     func load(_ u: URL) {
+        asked = u
         failed = nil
         web.load(URLRequest(url: u, cachePolicy: .reloadIgnoringLocalCacheData))
+    }
+}
+
+// MARK: what a page asks (alert, confirm, prompt) and files it gives
+
+extension BrowserModel {
+    /// Answered once, whatever becomes of the alert (WebKit ends the app when it never is).
+    private final class Answer<T> {
+        private var f: ((T) -> Void)?, none: T
+        init(_ none: T, _ f: @escaping (T) -> Void) { self.none = none; self.f = f }
+        func callAsFunction(_ v: T) { let g = f; f = nil; g?(v) }
+        deinit { f?(none) }
+    }
+
+    private func present(_ a: UIAlertController) {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }),
+              var top = scene.keyWindow?.rootViewController else { return }
+        while let q = top.presentedViewController, !q.isBeingDismissed { top = q }
+        top.present(a, animated: true)
+    }
+
+    @objc(webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:)
+    func webView(_ w: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping @MainActor () -> Void) {
+        let done = Answer<Void>(()) { completionHandler() }
+        let a = UIAlertController(title: f.request.url?.host, message: message, preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: String(localized: "OK"), style: .default) { _ in done(()) })
+        present(a)
+    }
+
+    @objc(webView:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:)
+    func webView(_ w: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping @MainActor (Bool) -> Void) {
+        let done = Answer(false) { completionHandler($0) }
+        let a = UIAlertController(title: f.request.url?.host, message: message, preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { _ in done(false) })
+        a.addAction(UIAlertAction(title: String(localized: "OK"), style: .default) { _ in done(true) })
+        present(a)
+    }
+
+    @objc(webView:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:)
+    func webView(_ w: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping @MainActor (String?) -> Void) {
+        let done = Answer<String?>(nil) { completionHandler($0) }
+        let a = UIAlertController(title: f.request.url?.host, message: prompt, preferredStyle: .alert)
+        a.addTextField { $0.text = defaultText }
+        a.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { _ in done(nil) })
+        a.addAction(UIAlertAction(title: String(localized: "OK"), style: .default) { [weak a] _ in done(a?.textFields?.first?.text ?? "") })
+        present(a)
+    }
+
+    static func policy(_ a: WKNavigationAction) -> WKNavigationActionPolicy {
+        if a.shouldPerformDownload { return .download }
+        if let u = a.request.url, ["mailto", "tel", "sms"].contains(u.scheme?.lowercased() ?? "") { UIApplication.shared.open(u); return .cancel }
+        return .allow
+    }
+
+    static func policy(_ r: WKNavigationResponse) -> WKNavigationResponsePolicy {
+        let given = (r.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition")?.lowercased().hasPrefix("attachment") == true
+        return given || !r.canShowMIMEType ? .download : .allow
+    }
+
+    /// WebKit's word for a load that went on as a download ("Frame load interrupted").
+    nonisolated static func becameDownload(_ e: Error) -> Bool { (e as NSError).domain == "WebKitErrorDomain" && (e as NSError).code == 102 }
+
+    func download(_ d: WKDownload, decideDestinationUsing r: URLResponse, suggestedFilename name: String, completionHandler: @escaping @MainActor (URL?) -> Void) {
+        let to = FileDrop.free(name, in: SharedFiles.shared.root)
+        saving[ObjectIdentifier(d)] = to.lastPathComponent
+        completionHandler(to)
+    }
+
+    func downloadDidFinish(_ d: WKDownload) {
+        guard let n = saving.removeValue(forKey: ObjectIdentifier(d)) else { return }
+        SharedFiles.changed()
+        say(String(localized: "\(n) is in the Files folder."))
+    }
+
+    func download(_ d: WKDownload, didFailWithError e: Error, resumeData: Data?) {
+        if let n = saving.removeValue(forKey: ObjectIdentifier(d)) { try? FileManager.default.removeItem(at: SharedFiles.shared.root.appendingPathComponent(n)) }
+        if (e as NSError).code != NSURLErrorCancelled { say(e.localizedDescription) }
+    }
+
+    private func say(_ t: String) {
+        let a = UIAlertController(title: nil, message: t, preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: String(localized: "OK"), style: .default))
+        present(a)
     }
 }
 
@@ -68,7 +193,7 @@ struct BrowserView: View {
                     ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
                     ToolbarItem(placement: .principal) {
                         Menu {
-                            ForEach(ports.list) { p in
+                            ForEach(ports.shown) { p in
                                 Button { model.load(Ports.url(p.port)) } label: {
                                     Text(verbatim: p.program.isEmpty ? "localhost:\(p.port)" : "localhost:\(p.port) · \(p.program)")
                                 }
@@ -80,7 +205,7 @@ struct BrowserView: View {
                             }
                             .foregroundStyle(.primary)
                         }
-                        .disabled(ports.list.count < 2)
+                        .disabled(ports.shown.count < 2)
                     }
                     ToolbarItemGroup(placement: .bottomBar) {
                         Button { model.web.goBack() } label: { Image(systemName: "chevron.backward") }
@@ -92,7 +217,7 @@ struct BrowserView: View {
                         Button { if model.loading { model.web.stopLoading() } else { model.load(model.url ?? start) } } label: {
                             Image(systemName: model.loading ? "xmark" : "arrow.clockwise")
                         }
-                        .accessibilityLabel(Text("Reload"))
+                        .accessibilityLabel(model.loading ? Text("Stop") : Text("Reload"))
                         Spacer()
                         ShareLink(item: model.url ?? start) { Image(systemName: "square.and.arrow.up") }
                     }
@@ -123,7 +248,7 @@ private struct WebPage: UIViewRepresentable {
         init(_ m: BrowserModel) { model = m }
         func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
             let code = (e as NSError).code
-            if code == NSURLErrorCancelled { return }
+            if code == NSURLErrorCancelled || BrowserModel.becameDownload(e) { return }
             Task { @MainActor in
                 model.failed = code == NSURLErrorCannotConnectToHost
                     ? String(localized: "No server is listening on this port. Start one in a shell, then try again.")
@@ -131,6 +256,12 @@ private struct WebPage: UIViewRepresentable {
             }
         }
         func webView(_ w: WKWebView, didFinish n: WKNavigation!) { Task { @MainActor in model.failed = nil } }
+        @objc(webView:decidePolicyForNavigationAction:decisionHandler:)
+        func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) { decisionHandler(BrowserModel.policy(a)) }
+        @objc(webView:decidePolicyForNavigationResponse:decisionHandler:)
+        func webView(_ w: WKWebView, decidePolicyFor r: WKNavigationResponse, decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) { decisionHandler(BrowserModel.policy(r)) }
+        func webView(_ w: WKWebView, navigationAction: WKNavigationAction, didBecome d: WKDownload) { d.delegate = model }
+        func webView(_ w: WKWebView, navigationResponse: WKNavigationResponse, didBecome d: WKDownload) { d.delegate = model }
     }
     func makeCoordinator() -> Coordinator { Coordinator(model) }
 

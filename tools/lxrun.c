@@ -20,6 +20,9 @@
 #include "../core/lxfast.h"
 #include "../core/aot.h"
 
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
 #include <pthread.h>
 #include <termios.h>
 
@@ -82,10 +85,14 @@ static void prof_tick(int sig)
     prof_lost++;
 }
 
+static void prof_write(void);
+static void prof_term(int sig) { (void)sig; prof_write(); _exit(143); }   /* (a server stopped from outside: its profile too) */
+
 static void prof_start(void)
 {
     struct itimerval it = { { 0, 1000 }, { 0, 1000 } };
     if (!getenv("LXRUN_PROF")) return;
+    signal(SIGTERM, prof_term);
     prof_key = calloc(PROF_SLOTS, sizeof *prof_key);
     prof_cnt = calloc(PROF_SLOTS, sizeof *prof_cnt);
     if (!prof_key || !prof_cnt) return;
@@ -293,8 +300,14 @@ static void *keys_host(void *arg)
     (void)arg;
     for (;;) {
         ssize_t k = read(0, b, sizeof b);
+        if (k < 0 && (errno == EAGAIN || errno == EINTR)) {       /* (every execve in the guest makes a host pipe non-blocking */
+            struct pollfd pf = { 0, POLLIN, 0 };                   /* again, aoi_proc_exec: the keys after it were lost) */
+            poll(&pf, 1, 1000);
+            continue;
+        }
         if (k <= 0) break;
         aoi_tty_input(aoi_console, b, (size_t)k);
+        if (getenv("AOI_KEY_WAKE")) aoi_wake_seq++;               /* (as the app does: readers look again, first) */
     }
     return NULL;
 }
@@ -338,6 +351,17 @@ int main(int argc, char **argv)
         snprintf(b, sizeof b, "%s", getenv("LXRUN_BIND"));
         eq = strchr(b, '='); *eq = 0;
         aoi_proc_bind(b, eq + 1);
+    }
+    if (getenv("LXRUN_MOUNT")) {                                   /* GUEST=HOST[:ro],...: linked folders (tests) */
+        char b[2048], *t, *eq, *sv = NULL;
+        snprintf(b, sizeof b, "%s", getenv("LXRUN_MOUNT"));
+        for (t = strtok_r(b, ",", &sv); t; t = strtok_r(NULL, ",", &sv)) {
+            size_t l = strlen(t);
+            int ro = l > 3 && !strcmp(t + l - 3, ":ro");
+            if (ro) t[l - 3] = 0;
+            if ((eq = strchr(t, '='))) { *eq = 0; aoi_proc_mount(t, eq + 1, ro); }
+        }
+        if (argc > a) aoi_proc_mount_points(argv[a]);
     }
     enum aoi_stop st;
     double t0, t1;
@@ -405,6 +429,7 @@ int main(int argc, char **argv)
         }
         aoi_tty_new(tty_out, NULL, cols, rows);
         aoi_proc_attach_tty(&proc);
+        fcntl(0, F_SETFL, fcntl(0, F_GETFL) & ~O_NONBLOCK);    /* (keys_host blocks on it: the guest's stdin is the terminal now) */
         if (getenv("LXRUN_KEYS")) pthread_create(&th, NULL, keys_script, (void *)getenv("LXRUN_KEYS"));
         else pthread_create(&th, NULL, keys_host, NULL);
         pthread_detach(th);

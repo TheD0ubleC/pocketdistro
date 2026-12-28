@@ -121,11 +121,13 @@ struct SettingsView: View {
     @AppStorage("keyBarSymbols") private var keyBarSymbols = true
     @State private var size = Settings.fontSize
     @State private var resetting: Distro?
+    @State private var showFolders = UserDefaults.standard.string(forKey: "show") == "folders"   // (CI's screenshot)
     @ObservedObject private var distros = DistroManager.shared
 
     var body: some View {
         NavigationStack {
             Form {
+                Section { ProSettingsRow() }
                 Section("Text") {
                     HStack {
                         Text("Size")
@@ -150,7 +152,7 @@ struct SettingsView: View {
                 }
                 Section("Colours") {
                     Picker("Theme", selection: $theme) {
-                        Text("Automatic (light or dark, as the iPhone)").tag("auto")
+                        Text("Automatic (light or dark, as the device)").tag("auto")
                         ForEach(Theme.all) { t in Text(t.name).tag(t.id) }
                     }
                     .pickerStyle(.inline)
@@ -162,6 +164,7 @@ struct SettingsView: View {
                         LabeledContent("Distributions", value: distros.installed.map(\.name).joined(separator: ", "))
                     }
                     NavigationLink { ProgramsView() } label: { Label("Programs", systemImage: "shippingbox") }
+                    NavigationLink { LinkedFoldersView() } label: { Label("Linked Folders", systemImage: "folder.badge.gearshape") }
                     if !distros.installed.isEmpty {
                         Picker("Default distribution", selection: $store.defaultDistro) {
                             ForEach(distros.installed) { d in Text(d.name).tag(d.id) }
@@ -187,11 +190,13 @@ struct SettingsView: View {
                 } footer: {
                     Text("AlmaLinux's package tools run partly as code translated ahead of time, and dnf continues from a saved start instead of starting Python for every command. If a program behaves unexpectedly, turn this off to compare; it applies the next time Pocket Distro starts.")
                 }
-                Section {
-                    Toggle("Accelerated engine (beta)", isOn: $webEngine)
-                        .disabled(!distros.installed.contains(.debian))
-                } footer: {
-                    Text("New tabs (marked ⚡) run Debian in WebKit's WebAssembly engine, which compiles programs as they run: long jobs are several times faster. It starts from a copy of your system and keeps its own from then on.")
+                if WebEngine.offered {
+                    Section {
+                        Toggle("Accelerated engine (beta)", isOn: $webEngine)
+                            .disabled(!distros.installed.contains(.debian))
+                    } footer: {
+                        Text("New tabs (marked ⚡) run Debian in WebKit's WebAssembly engine, which compiles programs as they run: long jobs are several times faster. It starts from a copy of your system and keeps its own from then on.")
+                    }
                 }
                 Section {
                     Menu {
@@ -203,10 +208,13 @@ struct SettingsView: View {
                     Text("Erases everything installed or changed in the chosen distribution and puts a fresh copy in its place: Debian from the app, the others downloaded again. Use it if a system no longer starts.")
                 }
                 Section("About") {
-                    Text("Linux distributions' own arm64 programs (Debian, Ubuntu, Alpine Linux, Fedora, AlmaLinux, Rocky Linux, openSUSE, Arch Linux ARM), unmodified, run on this iPhone in a no-JIT AArch64 interpreter with a Linux system-call layer. Not affiliated with or endorsed by these projects.")
+                    Text("Linux distributions' own arm64 programs (Debian, Ubuntu, Alpine Linux, Fedora, AlmaLinux, Rocky Linux, openSUSE, Arch Linux ARM), unmodified, run on this device in a no-JIT AArch64 interpreter with a Linux system-call layer. Not affiliated with or endorsed by these projects.")
                         .font(.footnote)
                     Link(destination: URL(string: "https://apps.apple.com/developer/id6820301575")!) {
                         Label("Enjoying Pocket Distro? See my other apps", systemImage: "app.badge.checkmark")
+                    }
+                    Link(destination: URL(string: "https://apps.apple.com/app/id6838355342?action=write-review")!) {
+                        Label("Rate Pocket Distro on the App Store", systemImage: "star")
                     }
                     Link("Source code (GPL-3.0)", destination: URL(string: "https://github.com/pocketdistro/pocketdistro")!)
                     NavigationLink("Package sources") { PackageSourcesView() }
@@ -217,6 +225,7 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .navigationDestination(isPresented: $showFolders) { LinkedFoldersView() }
             .onChange(of: size) { _, v in Settings.fontSize = v }
             .onChange(of: theme) { _, _ in NotificationCenter.default.post(name: .lxFontChanged, object: nil) }
             .onChange(of: font) { _, _ in NotificationCenter.default.post(name: .lxFontChanged, object: nil) }
@@ -232,13 +241,13 @@ struct SettingsView: View {
                     guard let d = resetting else { return }
                     if d.builtIn { dismiss(); store.reset() }
                     else {
-                        for s in store.sessions where s.distro == d { store.close(s) }
                         distros.remove(d)
+                        store.distributionsChanged()               // (its tabs go; none is opened in it meanwhile)
                         distros.download(d)
                     }
                 }
             } message: {
-                Text("Installed packages, your files in it (not those in /root/Files) and its open tabs are deleted.")
+                Text("Repair keeps your files in /root and /home. Erase deletes them, the installed packages and its open tabs; only /root/Files stays.")
             }
         }
     }

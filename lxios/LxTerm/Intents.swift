@@ -3,12 +3,12 @@ import Foundation
 
 /// The distributions as Shortcuts shows them.
 enum DistroOption: String, AppEnum {
-    case debian, ubuntu, alpine, fedora, almalinux, rocky, opensuse
+    case debian, ubuntu, alpine, fedora, almalinux, rocky, opensuse, arch
 
     static var typeDisplayRepresentation: TypeDisplayRepresentation { "Distribution" }
     static var caseDisplayRepresentations: [DistroOption: DisplayRepresentation] = [
         .debian: "Debian", .ubuntu: "Ubuntu", .alpine: "Alpine Linux", .fedora: "Fedora",
-        .almalinux: "AlmaLinux", .rocky: "Rocky Linux", .opensuse: "openSUSE Tumbleweed",
+        .almalinux: "AlmaLinux", .rocky: "Rocky Linux", .opensuse: "openSUSE Tumbleweed", .arch: "Arch Linux ARM",
     ]
 
     var distro: Distro { Distro.named(rawValue) }
@@ -76,7 +76,7 @@ struct RunCommandIntent: AppIntent {
 final class Headless {
     fileprivate let lock = NSLock()
     fileprivate var data = Data()
-    private var cont: CheckedContinuation<String, Error>?
+    fileprivate var cont: CheckedContinuation<String, Error>?
     private var handle: OpaquePointer?
 
     static func run(_ command: String, root: String?, seconds: Int, input: String? = nil) async throws -> String {
@@ -95,16 +95,16 @@ final class Headless {
             h.handle = lx_session_run(root, command, { ctx, s, n in
                 guard let ctx, let s else { return }
                 let me = Unmanaged<Headless>.fromOpaque(ctx).takeUnretainedValue()
-                me.lock.lock(); me.data.append(UnsafeRawPointer(s).assumingMemoryBound(to: UInt8.self), count: n); me.lock.unlock()
+                me.lock.lock(); if me.cont != nil { me.data.append(UnsafeRawPointer(s).assumingMemoryBound(to: UInt8.self), count: n) }; me.lock.unlock()
             }, { ctx in
                 guard let ctx else { return }
-                Unmanaged<Headless>.fromOpaque(ctx).takeRetainedValue().finish()
+                Unmanaged<Headless>.fromOpaque(ctx).takeUnretainedValue().finish()   // (kept, empty: what it left running may still print)
             }, ctx)
             if h.handle == nil { Unmanaged<Headless>.fromOpaque(ctx).release(); c.resume(throwing: IntentFailure.failed); return }
             DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(seconds)) { [weak h] in
                 guard let h, let handle = h.handle else { return }
                 lx_session_close(handle)                           // (a closed session does not call exited)
-                h.lock.lock(); h.data.append(contentsOf: Array("\n[time limit reached]".utf8)); h.lock.unlock()
+                h.lock.lock(); h.data.append(contentsOf: Array(("\n" + String(localized: "[time limit reached]")).utf8)); h.lock.unlock()
                 h.finish()
             }
         }
@@ -115,6 +115,7 @@ final class Headless {
         let text = String(decoding: data, as: UTF8.self)
         let c = cont
         cont = nil
+        data = Data()
         lock.unlock()
         c?.resume(returning: Headless.plain(text))
     }

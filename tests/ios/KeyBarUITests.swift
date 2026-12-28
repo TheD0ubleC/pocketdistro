@@ -8,7 +8,7 @@ final class KeyBarUITests: XCTestCase {
         continueAfterFailure = false
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-cursorBlink", "NO"] + extraArguments
         app.launch()
-        XCTAssertTrue(app.buttons["gearshape"].waitForExistence(timeout: 90))
+        XCTAssertTrue(app.buttons["More"].waitForExistence(timeout: 90))
     }
 
     private func showKeyboard() {
@@ -16,13 +16,16 @@ final class KeyBarUITests: XCTestCase {
             app.buttons["Show or hide the keyboard"].tap()
         }
         XCTAssertTrue(app.buttons["Hide keyboard"].waitForExistence(timeout: 5))
+        // iOS's own note about sliding on the keys, once on a new device: it covers the key row
+        let note = app.buttons["Continue"]
+        if note.waitForExistence(timeout: 3) { note.tap(); _ = note.waitForNonExistence(timeout: 5) }
     }
 
     func testArrowHoldRepeatsAndTapMovesOnce() {
         launch(extraArguments: ["-keyBarHomeEnd", "NO", "-keyBarStacked", "NO"])
         showKeyboard()
         app.typeText("=1234567890")
-        app.buttons["Left arrow"].press(forDuration: 2)
+        app.buttons["Left arrow"].press(forDuration: 4)   // (stops at the start of the line; a busy simulator repeats slowly)
         app.typeText("v\nv=${v}.")
         app.buttons["Left arrow"].tap()
         app.typeText("X\necho RESULT=$v\n")
@@ -38,6 +41,8 @@ final class KeyBarUITests: XCTestCase {
         executionTimeAllowance = 300
         for enableStacking in [true, false] {
             launch()
+            app.buttons["More"].tap()
+            XCTAssertTrue(app.buttons["gearshape"].waitForExistence(timeout: 5))
             app.buttons["gearshape"].tap()
             let switchControl = app.switches["Stack toolbar in two rows"]
             XCTAssertTrue(switchControl.waitForExistence(timeout: 5))

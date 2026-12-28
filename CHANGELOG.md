@@ -3,6 +3,17 @@
 Pocket Distro was called LxTerm until November 2026. Versions are App Store versions;
 builds in between go to TestFlight first.
 
+## 1.1.0
+
+- **Pocket Distro Desktop (an optional one-time purchase):** Linux programs, VS Code (code-server) and shells in windows, on iPhone, iPad and an external monitor. Everything that was free stays free.
+- Fifteen programs with windows, LibreOffice Writer, Gnumeric, Thonny, Geany, LibreCAD and FileZilla among them, ready-made so that they install quickly.
+- Codex as a chat, with your own OpenAI account (part of the same purchase).
+- Linked Folders: a folder from the Files app inside Linux, the same files on both sides.
+- Drag files from other apps into the terminal or the Desktop.
+- Selected text stays selected until you copy it.
+- A newer Claude Code, and updates for the other programs.
+- Fixed: a crash when a tab was closed while a program was still printing; an empty terminal after `clear` following long output.
+
 ## 1.0.3 to 1.0.5
 
 - Programs: Claude Code, Node.js, Go, Rust, Deno, uv, GitHub CLI, Neovim and more, over 30 command-line tools in one tap, unchanged from their official releases and checked before install.

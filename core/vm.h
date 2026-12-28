@@ -70,6 +70,9 @@ int aoi_vm_chunk_alloc(struct aoi_vm *vm, uint64_t ci);
  * first free range at or after addr (or the hint). Memory comes back zeroed.
  * Returns the guest address, or (uint64_t)-errno. */
 uint64_t aoi_vm_map(struct aoi_vm *vm, uint64_t addr, uint64_t len, int prot, int fixed);
+/* This host thread now runs the guest in vm: a page of a mapped file that is gone because the
+ * file became shorter (SIGBUS) turns into zeros, instead of ending the whole app. */
+void aoi_vm_guard(struct aoi_vm *vm);
 int aoi_vm_unmap(struct aoi_vm *vm, uint64_t addr, uint64_t len);       /* 0 or -errno */
 int aoi_vm_protect(struct aoi_vm *vm, uint64_t addr, uint64_t len, int prot);
 
@@ -84,6 +87,8 @@ uint8_t *aoi_vm_span(struct aoi_vm *vm, uint64_t addr, uint64_t len, int need, u
 /* Copies across chunks. 1 on success, 0 if any page lacks `need` access. */
 int aoi_vm_read(struct aoi_vm *vm, uint64_t addr, void *dst, uint64_t len, int need);
 int aoi_vm_write(struct aoi_vm *vm, uint64_t addr, const void *src, uint64_t len, int need);
+/* The 16 KiB host page at addr is a file's own page (a shared mapping), not a copy. */
+int aoi_vm_host_shared(const struct aoi_vm *vm, uint64_t addr);
 
 /* Zeroes the mapped pages of a range (madvise DONTNEED). */
 void aoi_vm_zero(struct aoi_vm *vm, uint64_t addr, uint64_t len);

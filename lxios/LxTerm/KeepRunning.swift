@@ -21,6 +21,9 @@ final class KeepRunning {
         "apt", "apt-get", "aptitude", "dpkg", "dnf", "dnf-3", "dnf5", "yum", "microdnf", "rpm", "pacman", "zypper", "apk",
         "pip", "pip3", "npm", "npx", "pnpm", "yarn", "make", "cmake", "ninja", "cargo", "rustc", "go", "gcc", "g++", "cc1",
         "clang", "ld", "curl", "wget", "git", "tar", "unzip", "xz", "gzip", "zstd", "rsync", "scp", "dd"]
+    /// Coding agents: working while they printed in the last minute (an answer can think quietly
+    /// for a while); a few minutes quiet, they wait for you: the task ends with a note.
+    private static let agents: Set<String> = ["claude", "codex", "opencode", "gemini", "aider", "crush", "goose", "qwen"]
 
     private var task: AnyObject?                                  // the running BGContinuedProcessingTask
     private var timer: Timer?
@@ -36,7 +39,8 @@ final class KeepRunning {
 
     /// The tabs whose command is working now.
     private func working(_ s: Store) -> [Session] {
-        s.sessions.filter { $0.runningProgram && ($0.secondsSinceOutput < 10 || KeepRunning.longTasks.contains($0.program)) }
+        s.sessions.filter { $0.runningProgram && ($0.secondsSinceOutput < 10 || KeepRunning.longTasks.contains($0.program)
+                                                  || KeepRunning.agents.contains($0.program) && $0.secondsSinceOutput < 60) }
     }
 
     /// The app is leaving the screen (scene active → inactive, still in the foreground, where
@@ -44,8 +48,8 @@ final class KeepRunning {
     func leaving(_ s: Store) {
         guard #available(iOS 26.0, *), enabled, task == nil else { return }
         let busy = working(s)
-        let dl = Array(ProgramManager.shared.progress.keys)
-        guard !busy.isEmpty || !dl.isEmpty else {
+        let dl = Array(ProgramManager.shared.downloading.keys)
+        guard !busy.isEmpty || !dl.isEmpty || CodexAgent.shared.working else {
             let progs = s.sessions.filter(\.runningProgram).map { "\($0.program) quiet \(Int($0.secondsSinceOutput)) s" }
             if !progs.isEmpty { log("leaving, nothing counted as working: \(progs.joined(separator: ", "))") }
             return
@@ -53,7 +57,7 @@ final class KeepRunning {
         store = s
         ids = busy.map(\.id)
         downloads = dl
-        names = (busy.map(\.title) + dl.map(ProgramManager.name)).joined(separator: ", ")
+        names = (busy.map(\.title) + dl.map(ProgramManager.name) + (CodexAgent.shared.working ? ["Codex"] : [])).joined(separator: ", ")
         let id = KeepRunning.prefix + UUID().uuidString
         // One handler per identifier, registered right before the request: iOS blocks a single
         // handler for the wildcard (Apple's developer forums, 2025).
@@ -136,18 +140,27 @@ final class KeepRunning {
     /// A command of the tabs it started for still runs, or a download of Programs.
     private var stillWorking: Bool {
         (store?.sessions.contains { ids.contains($0.id) && $0.runningProgram } ?? false)
-            || downloads.contains { ProgramManager.shared.progress[$0] != nil }
+            || downloads.contains { ProgramManager.shared.downloading[$0] != nil } || CodexAgent.shared.working
     }
 
     private func tick() {
         guard #available(iOS 26.0, *), let t = task as? BGContinuedProcessingTask else { return }
         let left = store?.sessions.filter { ids.contains($0.id) && $0.runningProgram } ?? []
-        let dl = downloads.filter { ProgramManager.shared.progress[$0] != nil }
+        let dl = downloads.filter { ProgramManager.shared.downloading[$0] != nil }
         let now = Date()
         let gap = now.timeIntervalSince(lastTick)
         lastTick = now
         if gap > 6 { log("no tick for \(Int(gap)) s: the app was paused") }
-        if left.isEmpty && dl.isEmpty { log("command finished after \(Int(now.timeIntervalSince(started))) s"); finish(success: true); return }
+        if left.isEmpty && dl.isEmpty && !CodexAgent.shared.working { log("command finished after \(Int(now.timeIntervalSince(started))) s"); finish(success: true); return }
+        if dl.isEmpty, !left.isEmpty, !CodexAgent.shared.working, left.allSatisfy({ KeepRunning.agents.contains($0.program) && $0.secondsSinceOutput > 150 }) {
+            log("\(left.map(\.program).joined(separator: ", ")) waiting for input after \(Int(now.timeIntervalSince(started))) s")
+            let c = UNMutableNotificationContent()
+            c.title = left.map(\.title).joined(separator: ", ")
+            c.body = String(localized: "Done for now: waiting for you.")
+            c.sound = .default
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
+            finish(success: true); return
+        }
         // How far a shell command is, nobody knows: the bar creeps towards the end and never
         // reaches it or goes back (it once jumped from 99 to 50%), and still moves by some
         // units every tick, because iOS ends first the tasks that show no progress.
@@ -155,8 +168,8 @@ final class KeepRunning {
         let p = t.progress
         let elapsed = now.timeIntervalSince(started)
         var target = Int64(Double(KeepRunning.units) * (1 - exp(-elapsed / 900)))
-        if left.isEmpty {
-            let f = dl.map { ProgramManager.shared.progress[$0] ?? 0 }.reduce(0, +) / Double(dl.count)
+        if left.isEmpty, !dl.isEmpty {
+            let f = dl.map { ProgramManager.shared.downloading[$0] ?? 0 }.reduce(0, +) / Double(dl.count)
             target = Int64(Double(KeepRunning.units) * f)
         }
         p.completedUnitCount = min(KeepRunning.units - 1, max(p.completedUnitCount + 1, target))
@@ -168,7 +181,7 @@ final class KeepRunning {
         if ticks % 5 == 1 {
             let s = Int(Date().timeIntervalSince(started))
             t.updateTitle(String(localized: "Running in Pocket Distro"),
-                          subtitle: (left.map(\.title) + dl.map(ProgramManager.name)).joined(separator: ", ") + String(format: " · %d:%02d", s / 60, s % 60))
+                          subtitle: (left.map(\.title) + dl.map(ProgramManager.name) + (CodexAgent.shared.working ? ["Codex"] : [])).joined(separator: ", ") + String(format: " · %d:%02d", s / 60, s % 60))
         }
     }
 
@@ -182,5 +195,6 @@ final class KeepRunning {
             t.setTaskCompleted(success: success)
         }
         task = nil
+        if UIApplication.shared.applicationState != .active { store?.saveAll() }   // (iOS pauses the app now, and may end it)
     }
 }
