@@ -94,7 +94,7 @@ struct aoi_thread {
     int susp;                       /* ... and whether the next delivered frame takes it */
     uint64_t io_done;               /* a blocking write (or MSG_WAITALL) being retried: bytes moved so far */
     int64_t w_until;                /* a retried wait: a timerfd in it is due then (0: none) */
-    int wl, nw, hot;                /* it waits for host fds only: w[0..nw); woken by them for nothing, times */
+    int wl, nw, hot;                /* wl: 1 for host fds, 2 + tty fd for input; hot: false wakes */
     struct { int host; short ev; } w[AOI_WAIT_FDS];
 };
 
@@ -172,7 +172,7 @@ struct aoi_proc {
     struct { uint64_t addr, len, off, dev, ino; } fview[256];
     int nfview;
     uint64_t io_seq;                /* syscalls other than clocks, waits and futexes (EPOLLET) */
-    volatile int stop_request;      /* set from another host thread: aoi_proc_run returns AOI_RUN */
+    _Atomic int stop_request;       /* set from another host thread: aoi_proc_run returns AOI_RUN */
     int one_resched;                /* one-thread build: its last turn ended with every thread waiting */
     unsigned wake_seen;             /* the aoi_wake_seq this process last saw */
     int self_wake;                  /* one of its threads wrote to a pipe or an eventfd: those that wait look again */
@@ -351,6 +351,6 @@ void aoi_proc_unmap_anon(struct aoi_proc *p, uint64_t addr, uint64_t len);
 
 /* One-thread (WebAssembly) builds: the host's turn while guest processes wait or run (core/proc.c). */
 extern void (*aoi_host_poll)(int64_t wait_ns);
-extern volatile unsigned aoi_wake_seq;
+extern _Atomic unsigned aoi_wake_seq;
 
 #endif
